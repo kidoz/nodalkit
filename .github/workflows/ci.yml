@@ -6,11 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install clang-format
         # Pinned: the distro package floats across LLVM releases, whose
         # formatting differs, so an unpinned check fails on untouched files.
@@ -24,7 +27,7 @@ jobs:
   clang-tidy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install build and analysis dependencies
         run: |
           sudo apt-get update
@@ -73,7 +76,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         buildtype: [debug, release]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
@@ -143,7 +146,7 @@ jobs:
         run: ./build-${{ matrix.os }}-debug/examples/showcase --screenshot-dir="$RUNNER_TEMP/showcase-pages"
       - name: Upload showcase page screenshots
         if: runner.os == 'Linux' && matrix.buildtype == 'debug'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: showcase-pages
           path: ${{ runner.temp }}/showcase-pages/*.ppm
@@ -163,8 +166,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.x'
       - name: Install meson and ninja
@@ -174,7 +177,7 @@ jobs:
       # import libraries (INCLUDE / LIB) for the selected architecture and
       # selects the MSVC toolchain itself for the msvc lane.
       - name: Set up Windows SDK environment (${{ matrix.arch }})
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: ${{ matrix.arch == 'x86' && 'x86' || 'x64' }}
       - name: Configure (x64 native)
@@ -209,7 +212,7 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install sanitizer dependencies
         run: |
           sudo apt-get update
