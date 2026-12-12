@@ -48,6 +48,30 @@
 
 @end
 
+namespace {
+
+// A front-of-queue Cocoa wake for each immediately polled frame can starve
+// input. Limit suppression to the submitting thread and this loop's batch.
+class FrameSubmission {
+public:
+    explicit FrameSubmission(const nk::EventLoop* loop) : previous_(std::exchange(current, loop)) {}
+
+    ~FrameSubmission() { current = previous_; }
+
+    FrameSubmission(const FrameSubmission&) = delete;
+    FrameSubmission& operator=(const FrameSubmission&) = delete;
+    FrameSubmission(FrameSubmission&&) = delete;
+    FrameSubmission& operator=(FrameSubmission&&) = delete;
+
+    static bool active_for(const nk::EventLoop* loop) { return current == loop; }
+
+private:
+    static inline thread_local const nk::EventLoop* current = nullptr;
+    const nk::EventLoop* previous_;
+};
+
+} // namespace
+
 API_AVAILABLE(macos(14.0))
 @interface NKDisplayPollTarget : NSObject {
 @public
@@ -93,10 +117,14 @@ API_AVAILABLE(macos(14.0))
     [[self retain] autorelease];
     polling = true;
     dispatching.swap(frames);
-    for (auto& frame : dispatching) {
-        (void)loop->post(std::move(frame), "window.request-frame");
+    {
+        const FrameSubmission submission(loop);
+        for (auto& frame : dispatching) {
+            (void)loop->post(std::move(frame), "window.request-frame");
+        }
     }
     dispatching.clear();
+    // Callbacks can post work for a later poll and need normal wakes.
     loop->poll();
     polling = false;
 }
@@ -480,7 +508,11 @@ std::unique_ptr<NativeSurface> MacosBackend::create_surface(const WindowConfig& 
 
 int MacosBackend::run_event_loop(EventLoop& loop) {
     impl_->current_loop = &loop;
-    loop.set_wake_handler([this] { wake_event_loop(); });
+    loop.set_wake_handler([this, &loop] {
+        if (!FrameSubmission::active_for(&loop)) {
+            wake_event_loop();
+        }
+    });
     impl_->quit_requested = false;
     impl_->exit_code = 0;
 

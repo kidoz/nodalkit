@@ -4,6 +4,7 @@
 // the lifetime cases that crashed the per-query bridge.
 
 #include "../examples/showcase/showcase_app.h"
+#include "../src/platform/macos/macos_backend.h"
 
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -33,6 +34,8 @@
 #include <nk/widgets/text_field.h>
 #import <objc/runtime.h>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 @interface NKSurfaceLifetimeProbe : NSObject {
@@ -144,6 +147,49 @@ private:
 
 } // namespace
 
+TEST_CASE("macOS frame dispatch wakes Cocoa only for separately posted work", "[macos][runtime]") {
+    if (@available(macOS 14.0, *)) {
+        @autoreleasepool {
+            const nk::Application app(0, nullptr);
+            nk::Window window({.title = "Frame wakes"});
+            window.present();
+            REQUIRE(window.native_surface() != nullptr);
+
+            // Use an isolated loop so unrelated window events cannot affect the count.
+            struct CountingBackend : nk::MacosBackend {
+                int wakes = 0;
+
+                void wake_event_loop() override {
+                    ++wakes;
+                    MacosBackend::wake_event_loop();
+                }
+            } backend;
+
+            nk::EventLoop loop;
+            int frame_wakes = -1;
+            int main_wakes = -1;
+            int worker_wakes = -1;
+            (void)loop.set_timeout(std::chrono::milliseconds(0), [&] {
+                backend.schedule_frame(*window.native_surface(), [&] {
+                    frame_wakes = std::exchange(backend.wakes, 0);
+                    loop.post([] {});
+                    main_wakes = std::exchange(backend.wakes, 0);
+                    std::thread worker([&] { loop.post([&] { backend.request_quit(0); }); });
+                    worker.join();
+                    worker_wakes = backend.wakes;
+                });
+            });
+            (void)loop.set_timeout(std::chrono::seconds(2), [&] { backend.request_quit(1); });
+            REQUIRE(backend.run_event_loop(loop) == 0);
+            CHECK(frame_wakes == 0);
+            CHECK(main_wakes == 1);
+            CHECK(worker_wakes == 1);
+        }
+    } else {
+        SKIP("Display links require macOS 14 or later");
+    }
+}
+
 TEST_CASE("macOS frame clocks preserve runtime progress and release queued work",
           "[macos][runtime][memory]") {
     if (@available(macOS 14.0, *)) {
@@ -178,7 +224,7 @@ TEST_CASE("macOS frame clocks preserve runtime progress and release queued work"
             const auto first_frame = window->inspector().last_frame_diagnostics().frame_id;
 
             struct Probe {
-                int factories = 0;
+                std::size_t factories = 0;
                 bool task = false;
                 bool timer = false;
                 bool frame = false;
@@ -277,9 +323,14 @@ TEST_CASE("macOS frame clocks preserve runtime progress and release queued work"
             app.event_loop().cancel(guard);
             settle_native(app);
             CHECK(result == 0);
-            CHECK(probe->factories == 1);
-            CHECK(*probe->targets == 1);
-            CHECK(*probe->links == 1);
+            if (unavailable) {
+                // A failed factory leaves no cached clock. A later redraw can retry.
+                CHECK(probe->factories >= 1);
+            } else {
+                CHECK(probe->factories == 1);
+            }
+            CHECK(*probe->targets == probe->factories);
+            CHECK(*probe->links == probe->factories);
             CHECK(probe->main_thread);
             CHECK(probe->presentation_matches_clock);
             if (resume_idle) {
