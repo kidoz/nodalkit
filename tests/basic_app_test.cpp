@@ -7217,32 +7217,32 @@ TEST_CASE("Native Vulkan frame callbacks survive remapping and pending destructi
     if (window->renderer_backend() != nk::RendererBackend::Vulkan) {
         SKIP("Native loop check needs the selected Vulkan renderer");
     }
-    const auto updates = app.event_loop().set_interval(std::chrono::milliseconds(1), [&] {
-        if (window) {
-            canvas->queue_redraw();
-        }
-    });
     int before_remap = 0;
     int after_remap = 0;
-    (void)app.event_loop().set_timeout(std::chrono::milliseconds(80), [&] {
-        before_remap = frames;
-        window->hide();
-        window->present();
-    });
-    (void)app.event_loop().set_timeout(std::chrono::milliseconds(160), [&] {
-        after_remap = frames;
-        window->hide();
-        (void)app.event_loop().set_timeout(std::chrono::milliseconds(20),
-                                           [&] { window->present(); });
-    });
-    (void)app.event_loop().set_timeout(std::chrono::milliseconds(250), [&] {
-        // A requested repaint may still be waiting for the compositor.
+    // Slow first frames can make several independent deadlines expire together.
+    // Advance only after a draw and leave the second remap hidden for one tick.
+    nk::CallbackHandle updates;
+    updates = app.event_loop().set_interval(std::chrono::milliseconds(20), [&] {
+        if (!window->is_visible()) {
+            window->present();
+            return;
+        }
         canvas->queue_redraw();
-        window.reset();
-        app.event_loop().cancel(updates);
-        (void)app.event_loop().set_timeout(std::chrono::milliseconds(20), [&] { app.quit(); });
+        if (before_remap == 0 && frames > 0) {
+            before_remap = frames;
+            window->hide();
+            window->present();
+        } else if (after_remap == 0 && frames > before_remap) {
+            after_remap = frames;
+            window->hide();
+        } else if (after_remap > 0 && frames > after_remap) {
+            // A requested repaint may still be waiting for the compositor.
+            app.event_loop().cancel(updates);
+            window.reset();
+            (void)app.event_loop().set_timeout(std::chrono::milliseconds(20), [&] { app.quit(); });
+        }
     });
-    (void)app.event_loop().set_timeout(std::chrono::seconds(2), [&] { app.quit(9); });
+    (void)app.event_loop().set_timeout(std::chrono::seconds(5), [&] { app.quit(9); });
     REQUIRE(app.run() == 0);
     CHECK(before_remap > 0);
     CHECK(after_remap > before_remap);
