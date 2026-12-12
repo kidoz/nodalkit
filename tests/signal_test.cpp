@@ -202,3 +202,17 @@ TEST_CASE("Cross-thread mutable references are rejected instead of invoked on th
     REQUIRE(rejected);
     REQUIRE(calls == 0);
 }
+
+TEST_CASE("Direct and queued deliveries share registered callable state", "[signal]") {
+    nk::EventLoop loop;
+    nk::Signal<> signal;
+    int count = 0;
+    auto conn = signal.connect([i = 0, &count]() mutable { count = ++i; });
+    signal.emit();
+    signal.emit();
+    REQUIRE(count == 2);
+    std::thread worker([&] { signal.emit(); });
+    worker.join();
+    REQUIRE(loop.poll());
+    CHECK(count == 3);
+}

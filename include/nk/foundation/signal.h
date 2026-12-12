@@ -111,7 +111,9 @@ private:
 /// Type-safe signal. Slots are std::function<void(Args...)>.
 ///
 /// Signals are non-copyable but movable. Emitting during emission is
-/// supported (reentrant-safe). Disconnecting a slot during emission is safe.
+/// supported (reentrant-safe). Each slot retains its callable state across emissions.
+/// With no connecting event loop the caller must synchronize concurrent emissions.
+/// Disconnecting a slot during emission is safe.
 /// Disconnection or signal destruction also cancels queued deliveries that have
 /// not started. Cross-thread delivery copies string_view text and const span
 /// elements; other values and span elements must own their referenced data.
@@ -154,7 +156,7 @@ public:
         auto* loop = EventLoop::current();
         shared_->slots.push_back(
             {state,
-             std::move(slot),
+             std::make_shared<SlotType>(std::move(slot)),
              loop ? loop->task_poster("signal-cross-thread") : EventLoop::TaskPoster{},
              std::this_thread::get_id()});
         return Connection(std::move(state));
@@ -173,7 +175,7 @@ public:
         for (const auto& s : local_slots) {
             if (s.state->connected.load(std::memory_order_relaxed)) {
                 if (s.target_thread == current_thread || !s.target_poster) {
-                    s.callback(args...);
+                    (*s.callback)(args...);
                 } else {
                     if constexpr (((detail::QueuedSignalArgument<
                                         std::remove_cvref_t<Args>>::supported &&
@@ -188,7 +190,7 @@ public:
                                      args)...}] {
                                 if (state->connected.load(std::memory_order_relaxed)) {
                                     std::apply(
-                                        [&cb](const auto&... stored) { cb(stored.get()...); },
+                                        [&cb](const auto&... stored) { (*cb)(stored.get()...); },
                                         values);
                                 }
                             });
@@ -233,7 +235,7 @@ public:
 private:
     struct Slot {
         std::shared_ptr<detail::ConnectionState> state;
-        SlotType callback;
+        std::shared_ptr<SlotType> callback;
         EventLoop::TaskPoster target_poster;
         std::thread::id target_thread;
     };
