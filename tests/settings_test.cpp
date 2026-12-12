@@ -293,3 +293,20 @@ TEST_CASE("A failed settings replacement cleans up its scratch file", "[settings
     CHECK(std::distance(std::filesystem::directory_iterator(temp.path.parent_path()),
                         std::filesystem::directory_iterator{}) == 1);
 }
+
+TEST_CASE("Settings reject oversized encodings without replacing the last readable file",
+          "[settings]") {
+    TempSettingsFile temp("size_limit");
+    nk::Settings settings(temp.path);
+    constexpr std::size_t Limit = 1U << 20;
+    const std::string exact(Limit - 3, 'x');
+    settings.set_string("k", exact);
+    REQUIRE(settings.save());
+    REQUIRE(std::filesystem::file_size(temp.path) == Limit);
+    settings.set_string("k", exact + "x");
+    CHECK_FALSE(settings.save());
+    settings.set_string("k", std::string(Limit / 2, '%'));
+    CHECK_FALSE(settings.save());
+    REQUIRE(settings.load());
+    CHECK(settings.get_string("k") == exact);
+}

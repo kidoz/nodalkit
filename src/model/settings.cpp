@@ -31,6 +31,7 @@ namespace nk {
 
 namespace {
 
+constexpr std::size_t MaxSettingsBytes = 1U << 20;
 constexpr std::array<char, 16> kHexDigits = {
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
 
@@ -159,8 +160,7 @@ bool Settings::load() {
     values_.clear();
     std::error_code ec;
     const auto size = std::filesystem::file_size(file_, ec);
-    constexpr auto kMaxSettingsBytes = std::uintmax_t{1024} * 1024;
-    if (ec || size > kMaxSettingsBytes) {
+    if (ec || size > MaxSettingsBytes) {
         return false;
     }
     std::ifstream in(file_, std::ios::binary);
@@ -199,10 +199,16 @@ bool Settings::save() const {
     // Encode before opening the temporary file so allocation failures leave no scratch file.
     std::string encoded;
     for (const auto& [key, value] : values_) {
+        if (key.size() > MaxSettingsBytes || value.size() > MaxSettingsBytes) {
+            return false;
+        }
         encoded += percent_encode(key, kFileReserved);
         encoded += '=';
         encoded += percent_encode(value, kFileReserved);
         encoded += '\n';
+        if (encoded.size() > MaxSettingsBytes) {
+            return false;
+        }
     }
 
 #if defined(_WIN32)

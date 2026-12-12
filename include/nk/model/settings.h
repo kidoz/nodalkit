@@ -63,7 +63,8 @@ public:
     /// Write the in-memory values to disk, creating parent directories as
     /// needed and atomically replacing the previous file. On POSIX the file is
     /// owner-readable and owner-writable only, and its contents are flushed
-    /// before the replace. Returns false on I/O failure.
+    /// before the replace. Returns false on I/O failure or if the encoded file
+    /// would exceed the 1 MiB load limit.
     [[nodiscard]] bool save() const;
 
     // Typed accessors. The get_*() overloads return @p fallback when the key is
