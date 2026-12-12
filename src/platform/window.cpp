@@ -1,5 +1,6 @@
 #include "../accessibility/accessibility_tree.h"
 #include "../ui_core/widget_type_name.h"
+#include "inspector_entries.h"
 #ifdef __APPLE__
 #include "macos/macos_backend.h"
 #elif defined(__linux__)
@@ -98,6 +99,7 @@ struct Window::Impl {
     std::vector<Rect> preserved_overlay_damage_regions;
     Widget* debug_selected_widget = nullptr;
     std::string debug_widget_filter;
+    std::size_t inspector_entry_builds = 0;
     uint64_t debug_selected_frame_id = 0;
     std::vector<std::size_t> debug_selected_render_path;
     bool debug_picker_enabled = false;
@@ -174,11 +176,7 @@ std::optional<RendererBackend> renderer_backend_override_from_environment() {
     return requested;
 }
 
-struct InspectorEntry {
-    Widget* widget = nullptr;
-    std::size_t depth = 0;
-    std::string label;
-};
+using detail::InspectorEntry;
 
 struct RenderInspectorEntry {
     const RenderSnapshotNode* node = nullptr;
@@ -739,21 +737,6 @@ void collect_inspector_entries(Widget* widget,
         .label = widget_label_for_inspector(*widget),
     });
     out.insert(out.end(), child_entries.begin(), child_entries.end());
-}
-
-std::vector<InspectorEntry> build_inspector_entries(
-    Widget* root, std::span<const std::shared_ptr<Widget>> overlays, std::string_view filter) {
-    std::vector<InspectorEntry> entries;
-    const auto filter_lower = lowercase_copy(filter);
-    if (root != nullptr) {
-        collect_inspector_entries(root, 0, filter_lower, entries);
-    }
-    for (const auto& overlay : overlays) {
-        if (overlay != nullptr) {
-            collect_inspector_entries(overlay.get(), 0, filter_lower, entries);
-        }
-    }
-    return entries;
 }
 
 std::optional<char> debug_filter_character(KeyCode key, Modifiers modifiers) {
@@ -1658,6 +1641,21 @@ void draw_widget_bounds_overlay(SnapshotContext& ctx,
 
 } // namespace
 
+std::vector<detail::InspectorEntry> detail::InspectorEntries::build(Window& window) {
+    auto& state = *window.impl_;
+    ++state.inspector_entry_builds;
+    std::vector<InspectorEntry> entries;
+    collect_inspector_entries(state.child.get(), 0, state.debug_widget_filter, entries);
+    for (const auto& overlay : state.overlays) {
+        collect_inspector_entries(overlay.widget.get(), 0, state.debug_widget_filter, entries);
+    }
+    return entries;
+}
+
+std::size_t detail::InspectorEntries::build_count(const Window& window) {
+    return window.impl_->inspector_entry_builds;
+}
+
 Window::Window(WindowConfig config) : impl_(std::make_unique<Impl>()) {
     impl_->config = std::move(config);
     impl_->renderer = create_renderer(RendererBackend::Software);
@@ -2212,13 +2210,7 @@ std::unique_ptr<RenderNode> Window::build_window_debug_render_tree(Size viewport
     }
 
     if (draw_inspector_panel) {
-        std::vector<std::shared_ptr<Widget>> overlay_widgets;
-        overlay_widgets.reserve(impl_->overlays.size());
-        for (const auto& overlay : impl_->overlays) {
-            overlay_widgets.push_back(overlay.widget);
-        }
-        const auto entries = build_inspector_entries(
-            impl_->child.get(), overlay_widgets, impl_->debug_widget_filter);
+        const auto entries = detail::InspectorEntries::build(*this);
         const auto selected_index = selected_entry_index(entries, impl_->debug_selected_widget);
         const auto* selected_frame =
             selected_history_frame(impl_->frame_history, impl_->debug_selected_frame_id);
@@ -3336,13 +3328,7 @@ void WindowInspector::set_debug_widget_filter(std::string_view filter) {
     }
     window_.impl_->debug_widget_filter = normalized;
 
-    std::vector<std::shared_ptr<Widget>> overlay_widgets;
-    overlay_widgets.reserve(window_.impl_->overlays.size());
-    for (const auto& overlay : window_.impl_->overlays) {
-        overlay_widgets.push_back(overlay.widget);
-    }
-    const auto entries = build_inspector_entries(
-        window_.impl_->child.get(), overlay_widgets, window_.impl_->debug_widget_filter);
+    const auto entries = detail::InspectorEntries::build(window_);
     window_.impl_->debug_selected_widget =
         normalized_selected_widget(entries, window_.impl_->debug_selected_widget);
     sync_debug_selected_render_path();
@@ -3595,13 +3581,7 @@ bool WindowInspector::handle_panel_pointer(const MouseEvent& event) {
         return false;
     }
     const auto point = Point{event.x, event.y};
-    std::vector<std::shared_ptr<Widget>> overlay_widgets;
-    overlay_widgets.reserve(window_.impl_->overlays.size());
-    for (const auto& overlay : window_.impl_->overlays) {
-        overlay_widgets.push_back(overlay.widget);
-    }
-    const auto inspector_entries = build_inspector_entries(
-        window_.impl_->child.get(), overlay_widgets, window_.impl_->debug_widget_filter);
+    const auto inspector_entries = detail::InspectorEntries::build(window_);
     const auto inspector_selected_index =
         selected_entry_index(inspector_entries, window_.impl_->debug_selected_widget);
     const auto* selected_frame = selected_history_frame(window_.impl_->frame_history,
@@ -4035,19 +4015,8 @@ bool WindowInspector::handle_key_press(const KeyEvent& event) {
         window_.current_text_input_state().has_value()) {
         return false;
     }
-    std::vector<std::shared_ptr<Widget>> overlay_widgets;
-    overlay_widgets.reserve(window_.impl_->overlays.size());
-    for (const auto& overlay : window_.impl_->overlays) {
-        overlay_widgets.push_back(overlay.widget);
-    }
-    auto inspector_entries = build_inspector_entries(
-        window_.impl_->child.get(), overlay_widgets, window_.impl_->debug_widget_filter);
-    const auto* selected_frame = selected_history_frame(window_.impl_->frame_history,
-                                                        window_.impl_->debug_selected_frame_id);
-    auto render_entries = selected_frame != nullptr
-                              ? build_render_inspector_entries(selected_frame->render_snapshot)
-                              : std::vector<RenderInspectorEntry>{};
-    auto move_debug_selection = [this, &inspector_entries](int delta) {
+    const auto move_debug_selection = [this](int delta) {
+        const auto inspector_entries = detail::InspectorEntries::build(window_);
         if (inspector_entries.empty()) {
             set_debug_selected_widget(nullptr);
             return;
@@ -4067,7 +4036,7 @@ bool WindowInspector::handle_key_press(const KeyEvent& event) {
                                           static_cast<int>(last_index));
         set_debug_selected_widget(inspector_entries[static_cast<std::size_t>(next_index)].widget);
     };
-    auto move_selected_frame = [this](int delta) {
+    const auto move_selected_frame = [this](int delta) {
         if (window_.impl_->frame_history.empty()) {
             return;
         }
@@ -4085,7 +4054,13 @@ bool WindowInspector::handle_key_press(const KeyEvent& event) {
         sync_debug_selected_render_path();
         window_.request_frame(FrameRequestReason::DebugSelectionChanged);
     };
-    auto move_selected_render = [this, &render_entries](int delta) {
+    const auto move_selected_render = [this](int delta) {
+        const auto* selected_frame = selected_history_frame(window_.impl_->frame_history,
+                                                            window_.impl_->debug_selected_frame_id);
+        const auto render_entries =
+            selected_frame != nullptr
+                ? build_render_inspector_entries(selected_frame->render_snapshot)
+                : std::vector<RenderInspectorEntry>{};
         if (render_entries.empty()) {
             window_.impl_->debug_selected_render_path.clear();
             return;
@@ -4153,14 +4128,14 @@ bool WindowInspector::handle_key_press(const KeyEvent& event) {
         move_selected_render(1);
         return true;
     }
-    if (event.key == KeyCode::Home && !inspector_entries.empty()) {
-        set_debug_selected_widget(
-            inspector_entries[first_navigable_entry_index(inspector_entries)].widget);
-        return true;
-    }
-    if (event.key == KeyCode::End && !inspector_entries.empty()) {
-        set_debug_selected_widget(
-            inspector_entries[last_navigable_entry_index(inspector_entries)].widget);
+    if (event.key == KeyCode::Home || event.key == KeyCode::End) {
+        const auto entries = detail::InspectorEntries::build(window_);
+        if (entries.empty()) {
+            return false;
+        }
+        const auto index = event.key == KeyCode::Home ? first_navigable_entry_index(entries)
+                                                      : last_navigable_entry_index(entries);
+        set_debug_selected_widget(entries.at(index).widget);
         return true;
     }
 

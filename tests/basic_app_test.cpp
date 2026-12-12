@@ -1,6 +1,8 @@
 /// @file basic_app_test.cpp
 /// @brief Smoke test: create Application, Window, widgets, and quit.
 
+#include "../src/platform/inspector_entries.h"
+
 #include <algorithm>
 #include <any>
 #include <array>
@@ -7295,6 +7297,37 @@ TEST_CASE("Wayland retries the final software frame after a busy buffer is relea
 }
 #endif
 
+TEST_CASE("Only inspector interactions enumerate the widget tree", "[app][inspector]") {
+    nk::Window window;
+    auto root = nk::Box::create();
+    root->append(nk::Label::create("Child"));
+    window.set_child(root);
+    auto& inspector = window.inspector();
+    const auto builds = [&] { return nk::detail::InspectorEntries::build_count(window); };
+    const auto before = builds();
+    const nk::KeyEvent press{.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::L};
+    const nk::KeyEvent release{.type = nk::KeyEvent::Type::Release, .key = nk::KeyCode::L};
+    window.dispatch_key_event(press);
+    window.dispatch_key_event(release);
+    window.dispatch_mouse_event({.type = nk::MouseEvent::Type::Move, .x = 10, .y = 10});
+    CHECK(builds() == before);
+
+    inspector.set_debug_overlay_flags(nk::DebugOverlayFlags::InspectorPanel);
+    const auto open = builds();
+    window.dispatch_key_event(press);
+    CHECK(inspector.debug_widget_filter() == "l");
+    CHECK(builds() == open + 1);
+    window.dispatch_key_event(release);
+    CHECK(builds() == open + 1);
+
+    inspector.set_debug_overlay_flags(nk::DebugOverlayFlags::None);
+    const auto closed = builds();
+    window.dispatch_key_event(press);
+    window.dispatch_key_event(release);
+    CHECK(builds() == closed);
+    CHECK(inspector.debug_widget_filter() == "l");
+}
+
 TEST_CASE("The inspector never filters keys belonging to a secure editor", "[app][inspector]") {
     nk::Window window;
     auto field = nk::TextField::create("");
@@ -7304,6 +7337,7 @@ TEST_CASE("The inspector never filters keys belonging to a secure editor", "[app
     auto& inspector = window.inspector();
     inspector.set_debug_overlay_flags(nk::DebugOverlayFlags::InspectorPanel);
     inspector.set_debug_widget_filter("existing");
+    const auto before = nk::detail::InspectorEntries::build_count(window);
     window.dispatch_key_event(
         {.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Q, .separate_text_input = true});
     CHECK(field->text().empty());
@@ -7313,6 +7347,7 @@ TEST_CASE("The inspector never filters keys belonging to a secure editor", "[app
     window.dispatch_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Backspace});
     CHECK(field->text().empty());
     CHECK(inspector.debug_widget_filter() == "existing");
+    CHECK(nk::detail::InspectorEntries::build_count(window) == before);
 }
 
 TEST_CASE("Disabled subtrees cannot activate or reclaim editor focus", "[app][focus]") {

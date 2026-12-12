@@ -35,6 +35,7 @@ class WindowInspector;
 
 namespace detail {
 class AccessibilityTree;
+struct InspectorEntries;
 } // namespace detail
 
 struct SystemPreferences;
@@ -267,6 +268,7 @@ private:
     friend class ToolbarView;
     friend class WindowInspector;
     friend class detail::AccessibilityTree;
+    friend struct detail::InspectorEntries;
 
     // Roots exposed to assistive technology: the topmost visible modal overlay
     // alone, otherwise the content followed by the overlays in stacking order.
