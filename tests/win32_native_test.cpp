@@ -134,11 +134,12 @@ TEST_CASE("Win32 text transfers use the extent of the locked allocation", "[wind
 TEST_CASE("Clipboard interoperates with a native owner after a failed write",
           "[windows][clipboard]") {
     nk::Application app(0, nullptr);
+    // Publishing must also work before the application presents its first window.
+    app.set_clipboard_text("published");
     nk::Window window;
     window.present();
     const auto hwnd = nk::window_hwnd(window);
     REQUIRE(hwnd != nullptr);
-    app.set_clipboard_text("published");
     REQUIRE(OpenClipboard(hwnd));
 
     struct Close {
@@ -152,6 +153,9 @@ TEST_CASE("Clipboard interoperates with a native owner after a failed write",
         CHECK(nk::detail::read_global_unicode_text(native) == "published");
         // The native reader keeps the clipboard open, blocking the backend.
         app.set_clipboard_text("unpublished");
+        REQUIRE(GetOpenClipboardWindow() == hwnd);
+        CHECK(nk::detail::read_global_unicode_text(GetClipboardData(CF_UNICODETEXT)) ==
+              "published");
         constexpr wchar_t External[] = L"external";
         auto memory = GlobalAlloc(GMEM_MOVEABLE, sizeof(External));
         REQUIRE(memory != nullptr);
