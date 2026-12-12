@@ -284,6 +284,7 @@ private:
     void perform_window_layout(Rect content_area);
     [[nodiscard]] std::unique_ptr<RenderNode> build_window_debug_render_tree(Size viewport_size,
                                                                              Rect content_area);
+    [[nodiscard]] bool accepts_input(const Widget* widget) const;
     void focus_widget(Widget* widget, bool reveal = true);
     void restore_focus_or_first(const std::weak_ptr<Widget>& previous);
     [[nodiscard]] bool dispatch_shortcut(const KeyEvent& event);

@@ -78,6 +78,7 @@ struct Window::Impl {
     std::unique_ptr<TextShaper> text_shaper;
     Widget* hovered_widget = nullptr;
     Widget* focused_widget = nullptr;
+    uint64_t focus_revision = 0;
     Widget* pressed_widget = nullptr;
     Widget* drag_hovered_widget = nullptr;
     std::shared_ptr<const DragPayload> active_drag_payload;
@@ -408,7 +409,8 @@ RendererBackend select_renderer_backend(const NativeSurface* surface) {
 }
 
 Widget* hit_test_widget(Widget* widget, Point point) {
-    if (widget == nullptr || !widget->is_visible() || !widget->hit_test(point)) {
+    if (widget == nullptr || !widget->is_visible() || !widget->is_sensitive() ||
+        !widget->hit_test(point)) {
         return nullptr;
     }
 
@@ -455,10 +457,10 @@ Widget* find_widget_by_debug_tree_path(Widget* root, std::span<const std::size_t
     return current;
 }
 
-std::vector<Widget*> widget_path_to_root(Widget* widget) {
-    std::vector<Widget*> path;
+std::vector<std::shared_ptr<Widget>> widget_path_to_root(Widget* widget) {
+    std::vector<std::shared_ptr<Widget>> path;
     for (auto* current = widget; current != nullptr; current = current->parent()) {
-        path.push_back(current);
+        path.push_back(current->shared_from_this());
     }
     return path;
 }
@@ -490,11 +492,6 @@ void collect_focusable_widgets(Widget* widget, std::vector<Widget*>& out) {
             collect_focusable_widgets(child.get(), out);
         }
     }
-}
-
-bool can_focus_widget(const Widget* widget) {
-    return widget != nullptr && widget->is_focusable() && widget->is_visible() &&
-           widget->is_sensitive();
 }
 
 void append_unique_widget(std::vector<Widget*>& widgets, Widget* widget) {
@@ -1785,15 +1782,14 @@ void Window::set_child(std::shared_ptr<Widget> child) {
     if (child) {
         child->require_detached();
     }
-    impl_->hovered_widget = nullptr;
-    impl_->pressed_widget = nullptr;
-    impl_->focused_widget = nullptr;
-    impl_->pending_focus_restore.reset();
-    impl_->current_cursor_shape = CursorShape::Default;
-    impl_->debug_selected_widget = nullptr;
-    impl_->debug_selected_render_path.clear();
-    if (impl_->child) {
-        impl_->child->set_host_window(nullptr);
+    // Remove the root from the input scope before notifying focus listeners.
+    // A listener can install another root or close the window.
+    if (auto old = std::move(impl_->child)) {
+        auto alive = impl_->alive;
+        old->set_host_window(nullptr);
+        if (!*alive || impl_->child) {
+            return;
+        }
     }
     impl_->child = std::move(child);
     if (impl_->child) {
@@ -1848,18 +1844,7 @@ bool Window::dispatch_shortcut(const KeyEvent& event) {
         auto distance = std::numeric_limits<std::size_t>::max();
         if (it->scoped) {
             const auto scope = it->scope.lock();
-            if (!scope || scope->host_window() != this ||
-                (modal && !is_descendant_of(scope.get(), modal))) {
-                continue;
-            }
-            bool available = true;
-            for (auto* current = scope.get(); current != nullptr; current = current->parent()) {
-                if (!current->is_visible() || !current->is_sensitive()) {
-                    available = false;
-                    break;
-                }
-            }
-            if (!available) {
+            if (!accepts_input(scope.get())) {
                 continue;
             }
             distance = 0;
@@ -2786,63 +2771,75 @@ void WindowInspector::sync_debug_selected_widget_from_render_selection() {
     }
 }
 
-void Window::focus_widget(Widget* widget, bool reveal) {
-    // A programmatic restore (for example after a nested confirmation) must
-    // obey the same containment as Tab and assistive-technology focus.
-    if (widget != nullptr) {
-        for (const auto& entry : std::views::reverse(impl_->overlays)) {
-            if (entry.modal && entry.widget != nullptr && entry.widget->is_visible()) {
-                if (!is_descendant_of(widget, entry.widget.get())) {
-                    return;
-                }
-                break;
-            }
-        }
+bool Window::accepts_input(const Widget* widget) const {
+    if (!widget || widget->host_window() != this) {
+        return false;
     }
-    auto is_attached_to_window = [this](const Widget* candidate) {
-        if (candidate == nullptr) {
+    const Widget* root = widget;
+    for (auto* current = widget; current; current = current->parent()) {
+        if (!current->is_visible() || !current->is_sensitive()) {
             return false;
         }
-        if (is_attached_to_window_root(candidate, impl_->child)) {
-            return true;
+        root = current;
+    }
+    bool attached = root == impl_->child.get();
+    for (const auto& entry : std::views::reverse(impl_->overlays)) {
+        if (entry.modal && entry.widget && entry.widget->is_visible()) {
+            return root == entry.widget.get();
         }
-        for (const auto& overlay : impl_->overlays) {
-            if (overlay.widget != nullptr && is_descendant_of(candidate, overlay.widget.get())) {
-                return true;
-            }
-        }
-        return false;
-    };
+        attached = attached || root == entry.widget.get();
+    }
+    return attached;
+}
 
-    if (widget != nullptr && (!can_focus_widget(widget) || !is_attached_to_window(widget))) {
+void Window::focus_widget(Widget* widget, bool reveal) {
+    if (widget && !accepts_input(widget)) {
+        return;
+    }
+    if (widget && !widget->is_focusable()) {
         widget = nullptr;
     }
-
     if (impl_->focused_widget == widget) {
         return;
     }
 
-    if (impl_->focused_widget != nullptr) {
-        impl_->focused_widget->set_state_flag(StateFlags::Focused, false);
-        impl_->focused_widget->set_state_flag(StateFlags::FocusVisible, false);
-        impl_->focused_widget->dispatch_focus_controllers(false);
-        impl_->focused_widget->on_focus_changed(false);
+    auto alive = impl_->alive;
+    const auto revision = ++impl_->focus_revision;
+    const auto superseded = [&] { return !*alive || impl_->focus_revision != revision; };
+    auto target = widget ? widget->shared_from_this() : nullptr;
+    if (impl_->focused_widget) {
+        auto previous = impl_->focused_widget->shared_from_this();
+        impl_->focused_widget = nullptr;
+        previous->set_state_flag(StateFlags::Focused, false);
+        previous->set_state_flag(StateFlags::FocusVisible, false);
+        previous->dispatch_focus_controllers(false);
+        if (!*alive || impl_->focused_widget == previous.get()) {
+            return;
+        }
+        previous->on_focus_changed(false);
+        if (superseded()) {
+            return;
+        }
     }
 
-    impl_->focused_widget = widget;
-
-    if (impl_->focused_widget != nullptr) {
-        impl_->focused_widget->set_state_flag(StateFlags::Focused, true);
-        impl_->focused_widget->set_state_flag(StateFlags::FocusVisible, impl_->last_input_keyboard);
-        impl_->focused_widget->dispatch_focus_controllers(true);
-        impl_->focused_widget->on_focus_changed(true);
-        impl_->pending_focus_restore = impl_->focused_widget->shared_from_this();
-        // Reveal from the inside out: scrolling an inner viewport changes the
-        // target allocation used by the next enclosing viewport.
+    // Focus listeners can disable, detach or replace the proposed owner.
+    if (target && accepts_input(target.get()) && target->is_focusable()) {
+        impl_->focused_widget = target.get();
+        target->set_state_flag(StateFlags::Focused, true);
+        target->set_state_flag(StateFlags::FocusVisible, impl_->last_input_keyboard);
+        target->dispatch_focus_controllers(true);
+        if (superseded()) {
+            return;
+        }
+        target->on_focus_changed(true);
+        if (superseded()) {
+            return;
+        }
+        impl_->pending_focus_restore = target;
         if (reveal) {
-            for (auto* parent = widget->parent(); parent != nullptr; parent = parent->parent()) {
+            for (auto* parent = target->parent(); parent; parent = parent->parent()) {
                 if (auto* scroll = dynamic_cast<ScrollArea*>(parent)) {
-                    scroll->reveal_child(*widget);
+                    scroll->reveal_child(*target);
                 }
             }
         }
@@ -2853,6 +2850,10 @@ void Window::focus_widget(Widget* widget, bool reveal) {
 }
 
 void Window::handle_widget_state_change(Widget& widget) {
+    if (&widget == impl_->focused_widget && !widget.is_focusable()) {
+        focus_widget(nullptr);
+        return;
+    }
     if (!widget.is_visible() || !widget.is_sensitive()) {
         if (impl_->hovered_widget != nullptr && is_descendant_of(impl_->hovered_widget, &widget)) {
             impl_->hovered_widget->set_state_flag(StateFlags::Hovered, false);
@@ -2866,13 +2867,13 @@ void Window::handle_widget_state_change(Widget& widget) {
             impl_->pressed_widget->set_state_flag(StateFlags::Pressed, false);
             impl_->pressed_widget = nullptr;
         }
-        if (impl_->focused_widget != nullptr && is_descendant_of(impl_->focused_widget, &widget)) {
-            focus_widget(nullptr);
-        }
         if (impl_->debug_selected_widget != nullptr &&
             is_descendant_of(impl_->debug_selected_widget, &widget)) {
             impl_->debug_selected_widget = nullptr;
             impl_->debug_selected_render_path.clear();
+        }
+        if (impl_->focused_widget != nullptr && is_descendant_of(impl_->focused_widget, &widget)) {
+            focus_widget(nullptr);
         }
     }
 }
@@ -2895,9 +2896,6 @@ void Window::handle_widget_detached(Widget& widget) {
         impl_->pressed_widget->set_state_flag(StateFlags::Pressed, false);
         impl_->pressed_widget = nullptr;
     }
-    if (impl_->focused_widget != nullptr && is_descendant_of(impl_->focused_widget, &widget)) {
-        focus_widget(nullptr);
-    }
     if (auto pending = impl_->pending_focus_restore.lock();
         pending != nullptr && is_descendant_of(pending.get(), &widget)) {
         impl_->pending_focus_restore.reset();
@@ -2906,6 +2904,9 @@ void Window::handle_widget_detached(Widget& widget) {
         is_descendant_of(impl_->debug_selected_widget, &widget)) {
         impl_->debug_selected_widget = nullptr;
         impl_->debug_selected_render_path.clear();
+    }
+    if (impl_->focused_widget != nullptr && is_descendant_of(impl_->focused_widget, &widget)) {
+        focus_widget(nullptr);
     }
 }
 
@@ -3488,11 +3489,11 @@ Widget* Window::drag_target_at(Point point) const {
             return hit;
         }
         if (it->modal) {
-            return it->widget.get();
+            return accepts_input(it->widget.get()) ? it->widget.get() : nullptr;
         }
     }
 
-    if (impl_->focused_widget != nullptr && impl_->focused_widget->hit_test(point)) {
+    if (accepts_input(impl_->focused_widget) && impl_->focused_widget->hit_test(point)) {
         return impl_->focused_widget;
     }
     return hit_test_widget(impl_->child.get(), point);
@@ -4179,11 +4180,11 @@ void Window::dispatch_key_event(const KeyEvent& event) {
             path.push_back(current->shared_from_this());
         }
         for (const auto& current : path) {
-            if (current->host_window() != this) {
+            if (!accepts_input(current.get())) {
                 return true;
             }
             current->dispatch_keyboard_controllers(event);
-            if (!*alive || current->host_window() != this) {
+            if (!*alive || !accepts_input(current.get())) {
                 return true;
             }
             if (current->handle_key_event(event)) {
@@ -4259,7 +4260,7 @@ void Window::dispatch_text_input_event(const TextInputEvent& event) {
             path.push_back(current->shared_from_this());
         }
         for (const auto& current : path) {
-            if (!*alive || current->host_window() != this) {
+            if (!*alive || !accepts_input(current.get())) {
                 return true;
             }
             if (current->handle_text_input_event(event)) {

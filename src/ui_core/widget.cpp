@@ -573,6 +573,9 @@ void Widget::set_focusable(bool focusable) {
             impl_->accessible->remove_action(AccessibleAction::Focus);
         }
     }
+    if (!focusable && impl_->host_window) {
+        impl_->host_window->handle_widget_state_change(*this);
+    }
 }
 
 void Widget::grab_focus() {

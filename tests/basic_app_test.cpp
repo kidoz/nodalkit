@@ -7294,3 +7294,67 @@ TEST_CASE("Wayland retries the final software frame after a busy buffer is relea
     CHECK(draw.connected());
 }
 #endif
+
+TEST_CASE("Disabled subtrees cannot activate or reclaim editor focus", "[app][focus]") {
+    nk::Window window;
+    auto box = nk::Box::create();
+    auto button = nk::Button::create("Test");
+    auto field = nk::TextField::create("");
+    box->append(button);
+    box->append(field);
+    window.set_child(box);
+    box->allocate({0, 0, 200, 100});
+    button->allocate({0, 0, 120, 40});
+    field->allocate({0, 50, 120, 40});
+    int clicks = 0;
+    auto clicked = button->on_clicked().connect([&] { ++clicks; });
+    field->grab_focus();
+    window.dispatch_window_event({.type = nk::WindowEvent::Type::FocusOut});
+    SECTION("disabled") {
+        box->set_sensitive(false);
+    }
+    SECTION("hidden") {
+        box->set_visible(false);
+    }
+    window.dispatch_window_event({.type = nk::WindowEvent::Type::FocusIn});
+    CHECK_FALSE(window.current_text_input_state());
+    field->grab_focus();
+    window.dispatch_text_input_event({.type = nk::TextInputEvent::Type::Commit, .text = "x"});
+    CHECK(field->text().empty());
+    for (auto type : {nk::MouseEvent::Type::Press, nk::MouseEvent::Type::Release}) {
+        window.dispatch_mouse_event({.type = type, .x = 10, .y = 10, .button = 1});
+    }
+    CHECK(clicks == 0);
+}
+
+TEST_CASE("Focus transitions recheck ownership after callbacks", "[app][focus]") {
+    nk::Window window;
+    auto box = nk::Box::create();
+    auto first = nk::TextField::create("");
+    auto next = nk::TextField::create("");
+    box->append(first);
+    box->append(next);
+    window.set_child(box);
+    auto controller = std::make_shared<nk::FocusController>();
+    first->add_controller(controller);
+    first->grab_focus();
+    int blurred = 0;
+    nk::ScopedConnection blur(controller->on_focus_out().connect([&] {
+        ++blurred;
+        next->set_sensitive(false);
+    }));
+    SECTION("incoming target disabled by listener") {
+        next->grab_focus();
+    }
+    SECTION("outgoing owner loses focusability") {
+        first->set_focusable(false);
+    }
+    SECTION("retained root detached") {
+        window.set_child(nullptr);
+    }
+    CHECK(blurred == 1);
+    CHECK_FALSE(nk::has_flag(first->state_flags(), nk::StateFlags::Focused));
+    CHECK_FALSE(nk::has_flag(next->state_flags(), nk::StateFlags::Focused));
+    CHECK_FALSE(window.current_text_input_state());
+}
+
