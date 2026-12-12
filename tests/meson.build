@@ -180,7 +180,8 @@ if host_system == 'windows'
         'win32_native_test.cpp',
         dependencies : [nk_dep, catch2_test_dep],
     )
-    test('win32_native', test_win32_native)
+    # Exercises the system clipboard shared with the editor tests.
+    test('win32_native', test_win32_native, is_parallel : false)
     test_win32_uia = executable('test_win32_uia',
         'win32_uia_test.cpp',
         dependencies : [nk_dep, catch2_test_dep],

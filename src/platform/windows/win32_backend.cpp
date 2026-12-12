@@ -2717,9 +2717,7 @@ struct Win32Backend::Impl {
     bool preferences_window_class_registered = false;
     bool ole_initialized = false;
     bool app_user_model_id_set = false;
-    mutable std::string clipboard_text_cache;
-    mutable bool clipboard_text_cache_valid = false;
-    mutable bool clipboard_native_write_failed = false;
+    HWND clipboard_owner = nullptr;
     Win32SpellChecker spell_checker;
     // App-global native menu model. Win32 menus are per-HWND, so the model is
     // applied to each surface as it is created (see create_surface). Mirrors the
@@ -2784,6 +2782,10 @@ Result<void> Win32Backend::initialize() {
 
 void Win32Backend::shutdown() {
     stop_system_preferences_observation();
+    if (impl_->clipboard_owner) {
+        DestroyWindow(impl_->clipboard_owner);
+        impl_->clipboard_owner = nullptr;
+    }
     impl_->app_menu_handler = {};
     impl_->app_menu_model.clear();
     if (impl_->ole_initialized) {
@@ -2919,58 +2921,60 @@ bool Win32Backend::supports_clipboard_text() const {
 }
 
 std::string Win32Backend::clipboard_text() const {
-    if (impl_->clipboard_native_write_failed && impl_->clipboard_text_cache_valid) {
-        return impl_->clipboard_text_cache;
-    }
-
+    // A previous write may have failed, or another application may have
+    // replaced the selection. Never substitute stale local text.
     if (!OpenClipboard(nullptr)) {
-        return impl_->clipboard_text_cache_valid ? impl_->clipboard_text_cache : std::string{};
+        return {};
     }
 
-    std::string text;
-    const HANDLE data = GetClipboardData(CF_UNICODETEXT);
-    if (data != nullptr) {
-        text = detail::read_global_unicode_text(data).value_or(std::string{});
-    }
+    struct Close {
+        ~Close() { CloseClipboard(); }
+    } close;
 
-    CloseClipboard();
-    if (!text.empty()) {
-        impl_->clipboard_text_cache = text;
-        impl_->clipboard_text_cache_valid = true;
-    }
-    return text;
+    const auto data = GetClipboardData(CF_UNICODETEXT);
+    return data ? detail::read_global_unicode_text(data).value_or(std::string{}) : std::string{};
 }
 
 void Win32Backend::set_clipboard_text(std::string_view text) {
-    impl_->clipboard_text_cache = std::string(text);
-    impl_->clipboard_text_cache_valid = true;
-    impl_->clipboard_native_write_failed = false;
-
-    const auto wide = utf8_to_wide(text);
-    if (!OpenClipboard(nullptr)) {
-        impl_->clipboard_native_write_failed = true;
-        return;
-    }
-
-    EmptyClipboard();
-    const std::size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
-    HGLOBAL storage = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (storage != nullptr) {
-        auto* destination = static_cast<wchar_t*>(GlobalLock(storage));
-        if (destination != nullptr) {
-            std::copy(wide.begin(), wide.end(), destination);
-            destination[wide.size()] = L'\0';
-            GlobalUnlock(storage);
-            if (SetClipboardData(CF_UNICODETEXT, storage) != nullptr) {
-                storage = nullptr;
-            }
+    // EmptyClipboard requires a real owner for subsequent SetClipboardData.
+    // The application can copy before its first visible window exists.
+    if (!impl_->clipboard_owner) {
+        impl_->clipboard_owner = CreateWindowExW(
+            0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, impl_->instance, nullptr);
+        if (!impl_->clipboard_owner) {
+            return;
         }
     }
-    if (storage != nullptr) {
-        GlobalFree(storage);
-        impl_->clipboard_native_write_failed = true;
+
+    if (text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return;
     }
-    CloseClipboard();
+    const auto wide = utf8_to_wide(text);
+    if ((!text.empty() && wide.empty()) ||
+        wide.size() >= std::numeric_limits<std::size_t>::max() / sizeof(wchar_t)) {
+        return;
+    }
+    const auto storage = GlobalAlloc(GMEM_MOVEABLE, (wide.size() + 1) * sizeof(wchar_t));
+    if (!storage) {
+        return;
+    }
+    auto* destination = static_cast<wchar_t*>(GlobalLock(storage));
+    if (!destination) {
+        GlobalFree(storage);
+        return;
+    }
+    std::copy(wide.begin(), wide.end(), destination);
+    destination[wide.size()] = L'\0';
+    GlobalUnlock(storage);
+
+    bool transferred = false;
+    if (OpenClipboard(impl_->clipboard_owner)) {
+        transferred = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
+        CloseClipboard();
+    }
+    if (!transferred) {
+        GlobalFree(storage);
+    }
 }
 
 SystemPreferences Win32Backend::system_preferences() const {

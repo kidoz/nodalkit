@@ -131,6 +131,40 @@ TEST_CASE("Win32 text transfers use the extent of the locked allocation", "[wind
     CHECK(GlobalFree(oversized) == nullptr);
 }
 
+TEST_CASE("Clipboard interoperates with a native owner after a failed write",
+          "[windows][clipboard]") {
+    nk::Application app(0, nullptr);
+    nk::Window window;
+    window.present();
+    const auto hwnd = nk::window_hwnd(window);
+    REQUIRE(hwnd != nullptr);
+    app.set_clipboard_text("published");
+    REQUIRE(OpenClipboard(hwnd));
+
+    struct Close {
+        ~Close() { CloseClipboard(); }
+    };
+
+    {
+        Close close;
+        auto native = GetClipboardData(CF_UNICODETEXT);
+        REQUIRE(native != nullptr);
+        CHECK(nk::detail::read_global_unicode_text(native) == "published");
+        // The native reader keeps the clipboard open, blocking the backend.
+        app.set_clipboard_text("unpublished");
+        constexpr wchar_t External[] = L"external";
+        auto memory = GlobalAlloc(GMEM_MOVEABLE, sizeof(External));
+        REQUIRE(memory != nullptr);
+        auto* output = GlobalLock(memory);
+        REQUIRE(output != nullptr);
+        std::memcpy(output, External, sizeof(External));
+        GlobalUnlock(memory);
+        REQUIRE(EmptyClipboard());
+        REQUIRE(SetClipboardData(CF_UNICODETEXT, memory) != nullptr);
+    }
+    CHECK(app.clipboard_text() == "external");
+}
+
 TEST_CASE("Win32 backend reports native app-menu support", "[windows][native]") {
     auto backend = nk::PlatformBackend::create();
     REQUIRE(backend != nullptr);
