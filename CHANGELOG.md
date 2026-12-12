@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.3] - 2026-12-13
+
+The eighth patch release of the NodalKit framework. 0.7.3 keeps the widget
+tree, layout system, theming, diagnostics, and platform integration of 0.7.2
+and fixes macOS event-loop wake handling: frames submitted and polled in the
+same batch no longer enqueue redundant front-of-queue Cocoa wakes that can
+starve input, while work posted after the batch still wakes the loop.
+
+### Support Matrix for 0.7.3
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan and macOS Metal remain experimental and
+    earlier in correctness confidence than the software render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Fixed
+*   **macOS Event Loop:** display-link frame dispatch posted each frame and
+    then polled the loop, but every post also asked Cocoa to wake the loop,
+    front-loading wake events that can delay input processing. Frame
+    submissions now suppress the wake handler for the submitting thread and
+    that loop's batch; callbacks that post work outside the batch still wake
+    Cocoa normally. An isolated-loop test counts wakes for immediate frames,
+    same-thread posts, and worker-thread posts.
+
+### Changed
+*   **Test Coverage:** the macOS frame-clock lifetime test now accounts for a
+    failed clock factory leaving no cached clock for a later redraw to retry,
+    and checks cached target and link counts against the actual factory
+    count.
+
 ## [0.7.2] - 2026-12-12
 
 The seventh patch release of the NodalKit framework. 0.7.2 keeps the widget
