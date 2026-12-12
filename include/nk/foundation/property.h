@@ -3,8 +3,11 @@
 /// @file property.h
 /// @brief Observable property with change notification and one-way binding.
 
+#include <algorithm>
+#include <memory>
 #include <nk/foundation/signal.h>
 #include <utility>
+#include <vector>
 
 namespace nk {
 
@@ -20,14 +23,21 @@ namespace nk {
 /// @endcode
 template <typename T> class Property {
 public:
-    explicit Property(T initial = T{}) : value_(std::move(initial)) {}
+    explicit Property(T initial = T{}) : state_(std::make_shared<State>(std::move(initial))) {}
+
+    Property(const Property&) = delete;
+    Property& operator=(const Property&) = delete;
+
+    /// Bindings follow the value when moved. A moved-from property may be reassigned.
+    Property(Property&&) noexcept = default;
+    Property& operator=(Property&&) noexcept = default;
 
     /// Get the current value.
-    [[nodiscard]] const T& get() const { return value_; }
+    [[nodiscard]] const T& get() const { return state_->value; }
 
     /// Implicit conversion to the underlying type.
     [[nodiscard]] operator const T&() const {
-        return value_;
+        return state_->value;
     } // NOLINT(google-explicit-constructor)
 
     /// Set a new value. Emits on_changed() if the value actually differs.
@@ -36,33 +46,61 @@ public:
     /// treated as unchanged relative to each other, so two-way bindings cannot
     /// ping-pong forever. For composite types, change detection is only exact
     /// when operator== is an equivalence relation.
-    void set(T value) {
-        if (has_changed(value_, value)) {
-            value_ = std::move(value);
-            changed_.emit(value_);
-        }
-    }
+    void set(T value) { update(state_, std::move(value)); }
 
     /// Signal emitted after the value changes.
-    [[nodiscard]] Signal<T>& on_changed() { return changed_; }
+    [[nodiscard]] Signal<T>& on_changed() { return state_->changed; }
 
-    /// One-way binding: this property tracks `source`.
-    /// Returns a ScopedConnection — the binding stays alive as long as it does.
+    /// Track source until either endpoint or the returned handle is destroyed.
+    /// Create bindings and mutate properties on the owning thread.
     [[nodiscard]] ScopedConnection bind_to(Property<T>& source) {
-        set(source.get());
-        return ScopedConnection(source.on_changed().connect([this](const T& v) { set(v); }));
+        auto target = state_;
+        auto origin = source.state_;
+        update(target, origin->value);
+        return subscribe(target, origin);
     }
 
-    /// Two-way binding: this property and `other` track each other.
-    /// Returns a pair of ScopedConnections — the binding stays alive as long as they do.
+    /// Synchronize both ways, starting with the other property's value.
+    /// Each handle controls one direction and expires with either endpoint.
     [[nodiscard]] std::pair<ScopedConnection, ScopedConnection>
     bind_bidirectional(Property<T>& other) {
-        set(other.get());
-        return {ScopedConnection(other.on_changed().connect([this](const T& v) { set(v); })),
-                ScopedConnection(on_changed().connect([&other](const T& v) { other.set(v); }))};
+        auto target = state_;
+        auto origin = other.state_;
+        update(target, origin->value);
+        return {subscribe(target, origin), subscribe(origin, target)};
     }
 
 private:
+    struct State {
+        explicit State(T initial) : value(std::move(initial)) {}
+
+        T value;
+        Signal<T> changed;
+        std::vector<ScopedConnection> incoming;
+    };
+
+    // Retain the state through emission, even if a listener removes its owner.
+    static void update(std::shared_ptr<State> state, T value) {
+        if (has_changed(state->value, value)) {
+            state->value = std::move(value);
+            state->changed.emit(state->value);
+        }
+    }
+
+    static ScopedConnection subscribe(const std::shared_ptr<State>& target,
+                                      const std::shared_ptr<State>& source) {
+        std::erase_if(target->incoming, [](const auto& c) { return !c.connected(); });
+        auto connection =
+            source->changed.connect([weak = std::weak_ptr<State>(target)](const T& v) {
+                if (auto receiver = weak.lock()) {
+                    update(std::move(receiver), v);
+                }
+            });
+        ScopedConnection handle(connection);
+        target->incoming.emplace_back(std::move(connection));
+        return handle;
+    }
+
     /// Change check that tolerates self-unequal values such as NaN: when both
     /// the stored and the incoming value compare unequal to themselves, the
     /// property is considered unchanged.
@@ -74,8 +112,7 @@ private:
         return (current == current) || (incoming == incoming); // NOLINT(misc-redundant-expression)
     }
 
-    T value_;
-    Signal<T> changed_;
+    std::shared_ptr<State> state_;
 };
 
 } // namespace nk
