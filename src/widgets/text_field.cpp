@@ -518,6 +518,9 @@ bool TextField::handle_key_event(const KeyEvent& event) {
         return false;
     }
 
+    if (event.separate_text_input) {
+        return true;
+    }
     std::string inserted(1, *character);
     impl_->history_group = Impl::HistoryGroup::Insert;
     replace_selection(inserted, true);

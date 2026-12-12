@@ -2148,6 +2148,7 @@ void Win32Surface::dispatch_mouse_event(MouseEvent event) {
 
 void Win32Surface::dispatch_key_event(KeyEvent event) {
     event.modifiers = query_modifiers();
+    event.separate_text_input = true;
     owner_.dispatch_key_event(event);
 }
 

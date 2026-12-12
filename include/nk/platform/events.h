@@ -87,6 +87,8 @@ struct KeyEvent {
     KeyCode key = KeyCode::Unknown;
     Modifiers modifiers = Modifiers::None;
     bool is_repeat = false; ///< True for auto-repeat key events.
+    /// The backend delivers printable text separately through TextInputEvent.
+    bool separate_text_input = false;
 };
 
 /// Window-level event.

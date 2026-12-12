@@ -669,6 +669,7 @@ void WaylandInput::dispatch_key_press(uint32_t key, bool is_repeat) {
     ke.type = KeyEvent::Type::Press;
     ke.key = xkb_keysym_to_nk(sym);
     ke.is_repeat = is_repeat;
+    ke.separate_text_input = true;
     const Modifiers mods = wayland_effective_modifiers(xkb_state_);
     ke.modifiers = mods;
 
