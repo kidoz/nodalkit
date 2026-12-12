@@ -7295,6 +7295,26 @@ TEST_CASE("Wayland retries the final software frame after a busy buffer is relea
 }
 #endif
 
+TEST_CASE("The inspector never filters keys belonging to a secure editor", "[app][inspector]") {
+    nk::Window window;
+    auto field = nk::TextField::create("");
+    field->set_secure_text_entry(true);
+    window.set_child(field);
+    field->grab_focus();
+    auto& inspector = window.inspector();
+    inspector.set_debug_overlay_flags(nk::DebugOverlayFlags::InspectorPanel);
+    inspector.set_debug_widget_filter("existing");
+    window.dispatch_key_event(
+        {.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Q, .separate_text_input = true});
+    CHECK(field->text().empty());
+    window.dispatch_text_input_event({.type = nk::TextInputEvent::Type::Commit, .text = "q"});
+    CHECK(field->text() == "q");
+    CHECK(inspector.debug_widget_filter() == "existing");
+    window.dispatch_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Backspace});
+    CHECK(field->text().empty());
+    CHECK(inspector.debug_widget_filter() == "existing");
+}
+
 TEST_CASE("Disabled subtrees cannot activate or reclaim editor focus", "[app][focus]") {
     nk::Window window;
     auto box = nk::Box::create();

@@ -14,6 +14,8 @@ namespace nk {
 class Window;
 class Widget;
 class RenderNode;
+struct KeyEvent;
+struct MouseEvent;
 
 /// A window frame captured for debugging. `rgba` is RGBA8, row-major,
 /// top-left origin, `width * height * 4` bytes. `source_backend` names the
@@ -84,6 +86,10 @@ public:
     void sync_debug_selected_widget_from_render_selection();
 
 private:
+    friend class Window;
+    bool handle_key_press(const KeyEvent& event);
+    bool handle_panel_pointer(const MouseEvent& event);
+
     Window& window_;
 };
 

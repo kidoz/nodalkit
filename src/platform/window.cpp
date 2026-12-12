@@ -3590,49 +3590,49 @@ DragOperation Window::dispatch_drag_drop_event(DragDropEvent event) {
 
 // --- Event dispatch ---
 
-void Window::dispatch_mouse_event(const MouseEvent& event) {
-    if (event.type == MouseEvent::Type::Press) {
-        impl_->last_input_keyboard = false;
+bool WindowInspector::handle_panel_pointer(const MouseEvent& event) {
+    if (event.type == MouseEvent::Type::Leave || window_.impl_->debug_picker_enabled) {
+        return false;
     }
-    if (!impl_->child) {
-        return;
-    }
-
     const auto point = Point{event.x, event.y};
     std::vector<std::shared_ptr<Widget>> overlay_widgets;
-    overlay_widgets.reserve(impl_->overlays.size());
-    for (const auto& overlay : impl_->overlays) {
+    overlay_widgets.reserve(window_.impl_->overlays.size());
+    for (const auto& overlay : window_.impl_->overlays) {
         overlay_widgets.push_back(overlay.widget);
     }
-    const auto inspector_entries =
-        build_inspector_entries(impl_->child.get(), overlay_widgets, impl_->debug_widget_filter);
+    const auto inspector_entries = build_inspector_entries(
+        window_.impl_->child.get(), overlay_widgets, window_.impl_->debug_widget_filter);
     const auto inspector_selected_index =
-        selected_entry_index(inspector_entries, impl_->debug_selected_widget);
-    const auto* selected_frame =
-        selected_history_frame(impl_->frame_history, impl_->debug_selected_frame_id);
+        selected_entry_index(inspector_entries, window_.impl_->debug_selected_widget);
+    const auto* selected_frame = selected_history_frame(window_.impl_->frame_history,
+                                                        window_.impl_->debug_selected_frame_id);
     const auto render_entries =
         selected_frame != nullptr ? build_render_inspector_entries(selected_frame->render_snapshot)
                                   : std::vector<RenderInspectorEntry>{};
     const auto render_selected_index =
-        selected_render_entry_index(render_entries, impl_->debug_selected_render_path);
-    const auto viewport_size = size();
+        selected_render_entry_index(render_entries, window_.impl_->debug_selected_render_path);
+    const auto viewport_size = window_.size();
     const auto content_area = apply_surface_content_insets(
-        compute_debug_content_area(
-            viewport_size, impl_->debug_overlay_flags, impl_->debug_inspector_presentation),
-        impl_->surface.get());
+        compute_debug_content_area(viewport_size,
+                                   window_.impl_->debug_overlay_flags,
+                                   window_.impl_->debug_inspector_presentation),
+        window_.impl_->surface.get());
     const auto inspector_layout =
         compute_inspector_panel_layout(viewport_size,
                                        content_area,
-                                       impl_->debug_inspector_presentation,
-                                       impl_->debug_detached_inspector_origin,
+                                       window_.impl_->debug_inspector_presentation,
+                                       window_.impl_->debug_detached_inspector_origin,
                                        inspector_entries.size(),
                                        inspector_selected_index,
                                        render_entries.size(),
                                        render_selected_index);
-    const auto selected_timeline_frame_id = frame_id_at_timeline_point(
-        impl_->frame_history, impl_->debug_selected_frame_id, inspector_layout, point);
+    const auto selected_timeline_frame_id =
+        frame_id_at_timeline_point(window_.impl_->frame_history,
+                                   window_.impl_->debug_selected_frame_id,
+                                   inspector_layout,
+                                   point);
     auto inspector_entry_at_point = [&]() -> Widget* {
-        if (!has_debug_overlay_flag(impl_->debug_overlay_flags,
+        if (!has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
                                     DebugOverlayFlags::InspectorPanel) ||
             !inspector_layout.tree_area.contains(point)) {
             return nullptr;
@@ -3653,7 +3653,7 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
         return inspector_entries[entry_index].widget;
     };
     auto render_entry_at_point = [&]() -> const RenderInspectorEntry* {
-        if (!has_debug_overlay_flag(impl_->debug_overlay_flags,
+        if (!has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
                                     DebugOverlayFlags::InspectorPanel) ||
             !inspector_layout.render_tree_area.contains(point)) {
             return nullptr;
@@ -3673,6 +3673,63 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
         }
         return &render_entries[entry_index];
     };
+
+    if (event.type == MouseEvent::Type::Move || event.type == MouseEvent::Type::Enter) {
+        if (window_.impl_->debug_detached_inspector_drag_active &&
+            window_.impl_->debug_inspector_presentation == DebugInspectorPresentation::Detached) {
+            window_.impl_->debug_detached_inspector_origin = {
+                std::clamp(
+                    point.x - window_.impl_->debug_detached_inspector_drag_offset.x,
+                    12.0F,
+                    std::max(12.0F, viewport_size.width - inspector_layout.panel.width - 12.0F)),
+                std::clamp(
+                    point.y - window_.impl_->debug_detached_inspector_drag_offset.y,
+                    12.0F,
+                    std::max(12.0F, viewport_size.height - inspector_layout.panel.height - 12.0F)),
+            };
+            window_.request_frame(FrameRequestReason::DebugOverlayChanged);
+            return true;
+        }
+    }
+    if (!inspector_layout.panel.contains(point)) {
+        return false;
+    }
+    if (event.type == MouseEvent::Type::Press) {
+        if (event.button == 1) {
+            if (window_.impl_->debug_inspector_presentation ==
+                    DebugInspectorPresentation::Detached &&
+                inspector_layout.titlebar_area.contains(point)) {
+                window_.impl_->debug_detached_inspector_drag_active = true;
+                window_.impl_->debug_detached_inspector_drag_offset = {
+                    point.x - inspector_layout.panel.x,
+                    point.y - inspector_layout.panel.y,
+                };
+            } else if (selected_timeline_frame_id != 0) {
+                window_.impl_->debug_selected_frame_id = selected_timeline_frame_id;
+                sync_debug_selected_render_path();
+                window_.request_frame(FrameRequestReason::DebugSelectionChanged);
+            } else if (const auto* render_entry = render_entry_at_point();
+                       render_entry != nullptr) {
+                window_.impl_->debug_selected_render_path = render_entry->path;
+                sync_debug_selected_widget_from_render_selection();
+                window_.request_frame(FrameRequestReason::DebugSelectionChanged);
+            } else {
+                set_debug_selected_widget(inspector_entry_at_point());
+            }
+        }
+    }
+    return true;
+}
+
+void Window::dispatch_mouse_event(const MouseEvent& event) {
+    if (event.type == MouseEvent::Type::Press) {
+        impl_->last_input_keyboard = false;
+    }
+    if (!impl_->child) {
+        return;
+    }
+
+    const auto point = Point{event.x, event.y};
     auto resolve_overlay_target = [this, point]() -> Widget* {
         for (auto it = impl_->overlays.rbegin(); it != impl_->overlays.rend(); ++it) {
             if (it->widget == nullptr || !it->widget->is_visible()) {
@@ -3683,7 +3740,7 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
             // combo box dropdown, for example) extend their owner's hit test
             // past its allocation, so a sibling painted after the owner must
             // not steal the click from the list drawn over it.
-            if (impl_->focused_widget != nullptr &&
+            if (accepts_input(impl_->focused_widget) &&
                 is_descendant_of(impl_->focused_widget, it->widget.get()) &&
                 impl_->focused_widget->hit_test(point)) {
                 return impl_->focused_widget;
@@ -3691,7 +3748,7 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
             if (auto* hit = hit_test_widget(it->widget.get(), point)) {
                 return hit;
             }
-            if (it->modal && it->widget->hit_test(point)) {
+            if (it->modal) {
                 return it->widget.get();
             }
         }
@@ -3699,14 +3756,15 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
     };
     auto resolve_target = [this, point, &resolve_overlay_target]() -> Widget* {
         if (auto* overlay_target = resolve_overlay_target()) {
-            return overlay_target;
+            return accepts_input(overlay_target) ? overlay_target : nullptr;
         }
-        if (impl_->focused_widget != nullptr && impl_->focused_widget->hit_test(point)) {
+        if (accepts_input(impl_->focused_widget) && impl_->focused_widget->hit_test(point)) {
             return impl_->focused_widget;
         }
         return hit_test_widget(impl_->child.get(), point);
     };
-    auto set_hovered_widget = [this, point](Widget* widget) {
+    auto alive = impl_->alive;
+    auto set_hovered_widget = [this, point, alive](Widget* widget) {
         if (impl_->hovered_widget == widget) {
             return;
         }
@@ -3727,12 +3785,15 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
         };
         for (std::size_t i = 0; i + shared_suffix < previous_path.size(); ++i) {
             previous_path[i]->dispatch_pointer_controllers(leave_event);
+            if (!*alive) {
+                return;
+            }
         }
 
         if (impl_->hovered_widget != nullptr) {
             impl_->hovered_widget->set_state_flag(StateFlags::Hovered, false);
         }
-        impl_->hovered_widget = widget;
+        impl_->hovered_widget = accepts_input(widget) ? widget : nullptr;
         if (impl_->hovered_widget != nullptr) {
             impl_->hovered_widget->set_state_flag(StateFlags::Hovered, true);
         }
@@ -3743,6 +3804,9 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
             .y = point.y,
         };
         for (std::size_t remaining = next_path.size() - shared_suffix; remaining > 0; --remaining) {
+            if (!*alive || !accepts_input(widget)) {
+                return;
+            }
             next_path[remaining - 1]->dispatch_pointer_controllers(enter_event);
         }
     };
@@ -3752,11 +3816,11 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
             path.push_back(current->shared_from_this());
         }
         for (const auto& current : path) {
-            if (current->host_window() != this) {
+            if (!accepts_input(current.get())) {
                 return true;
             }
             current->dispatch_pointer_controllers(event);
-            if (!*alive || current->host_window() != this) {
+            if (!*alive || !accepts_input(current.get())) {
                 return true;
             }
             if (current->handle_mouse_event(event)) {
@@ -3806,40 +3870,32 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
         return;
     }
 
+    if (event.type == MouseEvent::Type::Release || event.type == MouseEvent::Type::Leave) {
+        impl_->debug_detached_inspector_drag_active = false;
+    }
+    const bool panel_handled =
+        has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
+        inspector().handle_panel_pointer(event);
+    if (panel_handled && event.type != MouseEvent::Type::Enter &&
+        event.type != MouseEvent::Type::Move) {
+        return;
+    }
+    auto* target =
+        panel_handled || event.type == MouseEvent::Type::Leave ? nullptr : resolve_target();
+    // Enter/leave callbacks may detach the target or tear down its window.
+    auto retained = target ? target->shared_from_this() : nullptr;
+    set_hovered_widget(target);
+    if (!*alive || (retained && !accepts_input(retained.get()))) {
+        return;
+    }
+    update_cursor_shape(target);
+    if (panel_handled) {
+        return;
+    }
+
     switch (event.type) {
     case MouseEvent::Type::Enter:
     case MouseEvent::Type::Move: {
-        if (impl_->debug_detached_inspector_drag_active &&
-            impl_->debug_inspector_presentation == DebugInspectorPresentation::Detached) {
-            impl_->debug_detached_inspector_origin = {
-                std::clamp(
-                    point.x - impl_->debug_detached_inspector_drag_offset.x,
-                    12.0F,
-                    std::max(12.0F, viewport_size.width - inspector_layout.panel.width - 12.0F)),
-                std::clamp(
-                    point.y - impl_->debug_detached_inspector_drag_offset.y,
-                    12.0F,
-                    std::max(12.0F, viewport_size.height - inspector_layout.panel.height - 12.0F)),
-            };
-            request_frame(FrameRequestReason::DebugOverlayChanged);
-            break;
-        }
-        if (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            inspector_layout.panel.contains(point)) {
-            if (impl_->debug_picker_enabled) {
-                auto* target = resolve_target();
-                set_hovered_widget(target);
-                update_cursor_shape(target);
-                inspector().set_debug_selected_widget(target);
-            } else {
-                set_hovered_widget(nullptr);
-                update_cursor_shape(nullptr);
-            }
-            break;
-        }
-        auto* target = resolve_target();
-        set_hovered_widget(target);
-        update_cursor_shape(target);
         if (impl_->debug_picker_enabled) {
             inspector().set_debug_selected_widget(target);
             break;
@@ -3854,49 +3910,16 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
                               ? impl_->pressed_widget
                               : target;
         if (recipient != nullptr) {
-            auto keep_alive = recipient->weak_from_this().lock();
-            (void)keep_alive;
             (void)dispatch_mouse_bubble(recipient);
         }
         break;
     }
     case MouseEvent::Type::Leave:
-        set_hovered_widget(nullptr);
-        update_cursor_shape(nullptr);
-        impl_->debug_detached_inspector_drag_active = false;
         if (impl_->pressed_widget != nullptr) {
             impl_->pressed_widget->set_state_flag(StateFlags::Pressed, false);
         }
         break;
     case MouseEvent::Type::Press: {
-        if (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            inspector_layout.panel.contains(point) && !impl_->debug_picker_enabled) {
-            if (event.button == 1) {
-                if (impl_->debug_inspector_presentation == DebugInspectorPresentation::Detached &&
-                    inspector_layout.titlebar_area.contains(point)) {
-                    impl_->debug_detached_inspector_drag_active = true;
-                    impl_->debug_detached_inspector_drag_offset = {
-                        point.x - inspector_layout.panel.x,
-                        point.y - inspector_layout.panel.y,
-                    };
-                } else if (selected_timeline_frame_id != 0) {
-                    impl_->debug_selected_frame_id = selected_timeline_frame_id;
-                    inspector().sync_debug_selected_render_path();
-                    request_frame(FrameRequestReason::DebugSelectionChanged);
-                } else if (const auto* render_entry = render_entry_at_point();
-                           render_entry != nullptr) {
-                    impl_->debug_selected_render_path = render_entry->path;
-                    inspector().sync_debug_selected_widget_from_render_selection();
-                    request_frame(FrameRequestReason::DebugSelectionChanged);
-                } else {
-                    inspector().set_debug_selected_widget(inspector_entry_at_point());
-                }
-            }
-            break;
-        }
-        auto* target = resolve_target();
-        set_hovered_widget(target);
-        update_cursor_shape(target);
         if (impl_->debug_picker_enabled && event.button == 1) {
             inspector().set_debug_selected_widget(target);
             inspector().set_debug_picker_enabled(false);
@@ -3908,26 +3931,18 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
         }
         // Keep pointer coordinates over the pressed control for the whole click.
         focus_widget(target, false);
-        if (target != nullptr) {
+        if (*alive && accepts_input(target)) {
             (void)dispatch_mouse_bubble(target);
         }
         break;
     }
     case MouseEvent::Type::Release: {
-        impl_->debug_detached_inspector_drag_active = false;
-        if (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            inspector_layout.panel.contains(point) && !impl_->debug_picker_enabled) {
-            break;
-        }
-        auto* target = resolve_target();
-        set_hovered_widget(target);
-        update_cursor_shape(target);
         if (impl_->pressed_widget != nullptr) {
             auto* pressed = impl_->pressed_widget;
             auto pressed_keep_alive = pressed->weak_from_this().lock();
             (void)pressed_keep_alive;
             (void)dispatch_mouse_bubble(pressed);
-            if (impl_->pressed_widget == pressed) {
+            if (*alive && impl_->pressed_widget == pressed) {
                 pressed->set_state_flag(StateFlags::Pressed, false);
                 impl_->pressed_widget = nullptr;
             }
@@ -3940,19 +3955,216 @@ void Window::dispatch_mouse_event(const MouseEvent& event) {
     case MouseEvent::Type::DragStart:
     case MouseEvent::Type::DragUpdate:
     case MouseEvent::Type::DragEnd: {
-        if (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            inspector_layout.panel.contains(point)) {
-            break;
-        }
-        auto* target = resolve_target();
-        set_hovered_widget(target);
-        update_cursor_shape(target);
         if (target != nullptr) {
             (void)dispatch_mouse_bubble(target);
         }
         break;
     }
     }
+}
+
+bool WindowInspector::handle_key_press(const KeyEvent& event) {
+    const auto ctrl_shift = Modifiers::Ctrl | Modifiers::Shift;
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::I) {
+        const auto has_panel = has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                                                      DebugOverlayFlags::InspectorPanel);
+        if (has_panel) {
+            window_.impl_->debug_overlay_flags = static_cast<DebugOverlayFlags>(
+                static_cast<uint32_t>(window_.impl_->debug_overlay_flags) &
+                ~static_cast<uint32_t>(DebugOverlayFlags::InspectorPanel));
+            window_.impl_->debug_picker_enabled = false;
+        } else {
+            window_.impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
+        }
+        window_.request_frame(FrameRequestReason::DebugOverlayChanged);
+        return true;
+    }
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::P) {
+        if (!has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                                    DebugOverlayFlags::InspectorPanel)) {
+            window_.impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
+        }
+        set_debug_picker_enabled(!window_.impl_->debug_picker_enabled);
+        return true;
+    }
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::D) {
+        if (!has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                                    DebugOverlayFlags::InspectorPanel)) {
+            window_.impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
+        }
+        const auto next_presentation =
+            window_.impl_->debug_inspector_presentation == DebugInspectorPresentation::Overlay
+                ? DebugInspectorPresentation::DockedRight
+                : (window_.impl_->debug_inspector_presentation ==
+                           DebugInspectorPresentation::DockedRight
+                       ? DebugInspectorPresentation::Detached
+                       : DebugInspectorPresentation::Overlay);
+        set_debug_inspector_presentation(next_presentation);
+        return true;
+    }
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::W &&
+        has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                               DebugOverlayFlags::InspectorPanel) &&
+        !window_.impl_->debug_picker_enabled) {
+        (void)copy_selected_widget_details_to_clipboard();
+        return true;
+    }
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::R &&
+        has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                               DebugOverlayFlags::InspectorPanel) &&
+        !window_.impl_->debug_picker_enabled) {
+        (void)copy_selected_render_node_details_to_clipboard();
+        return true;
+    }
+    if (event.modifiers == ctrl_shift && event.key == KeyCode::F &&
+        has_debug_overlay_flag(window_.impl_->debug_overlay_flags,
+                               DebugOverlayFlags::InspectorPanel) &&
+        !window_.impl_->debug_picker_enabled) {
+        (void)copy_selected_frame_summary_to_clipboard();
+        return true;
+    }
+    if (window_.impl_->debug_picker_enabled && event.key == KeyCode::Escape) {
+        set_debug_picker_enabled(false);
+        return true;
+    }
+
+    // The editor owns typing and navigation, even when the inspector is open.
+    // Backends can send a separate text commit for the same key.
+    if (window_.impl_->debug_picker_enabled ||
+        !has_debug_overlay_flag(debug_overlay_flags(), DebugOverlayFlags::InspectorPanel) ||
+        window_.current_text_input_state().has_value()) {
+        return false;
+    }
+    std::vector<std::shared_ptr<Widget>> overlay_widgets;
+    overlay_widgets.reserve(window_.impl_->overlays.size());
+    for (const auto& overlay : window_.impl_->overlays) {
+        overlay_widgets.push_back(overlay.widget);
+    }
+    auto inspector_entries = build_inspector_entries(
+        window_.impl_->child.get(), overlay_widgets, window_.impl_->debug_widget_filter);
+    const auto* selected_frame = selected_history_frame(window_.impl_->frame_history,
+                                                        window_.impl_->debug_selected_frame_id);
+    auto render_entries = selected_frame != nullptr
+                              ? build_render_inspector_entries(selected_frame->render_snapshot)
+                              : std::vector<RenderInspectorEntry>{};
+    auto move_debug_selection = [this, &inspector_entries](int delta) {
+        if (inspector_entries.empty()) {
+            set_debug_selected_widget(nullptr);
+            return;
+        }
+        const auto normalized_selected =
+            normalized_selected_widget(inspector_entries, window_.impl_->debug_selected_widget);
+        const auto first_index = first_navigable_entry_index(inspector_entries);
+        const auto last_index = last_navigable_entry_index(inspector_entries);
+        if (normalized_selected == nullptr) {
+            const std::size_t initial_index = delta < 0 ? last_index : first_index;
+            set_debug_selected_widget(inspector_entries[initial_index].widget);
+            return;
+        }
+        const auto current_index = selected_entry_index(inspector_entries, normalized_selected);
+        const int next_index = std::clamp(static_cast<int>(current_index) + delta,
+                                          static_cast<int>(first_index),
+                                          static_cast<int>(last_index));
+        set_debug_selected_widget(inspector_entries[static_cast<std::size_t>(next_index)].widget);
+    };
+    auto move_selected_frame = [this](int delta) {
+        if (window_.impl_->frame_history.empty()) {
+            return;
+        }
+        const auto current_index = selected_history_index(window_.impl_->frame_history,
+                                                          window_.impl_->debug_selected_frame_id);
+        const auto next_index = static_cast<std::size_t>(
+            std::clamp(static_cast<int>(current_index) + delta,
+                       0,
+                       static_cast<int>(window_.impl_->frame_history.size() - 1)));
+        const uint64_t next_frame_id = window_.impl_->frame_history[next_index].frame_id;
+        if (window_.impl_->debug_selected_frame_id == next_frame_id) {
+            return;
+        }
+        window_.impl_->debug_selected_frame_id = next_frame_id;
+        sync_debug_selected_render_path();
+        window_.request_frame(FrameRequestReason::DebugSelectionChanged);
+    };
+    auto move_selected_render = [this, &render_entries](int delta) {
+        if (render_entries.empty()) {
+            window_.impl_->debug_selected_render_path.clear();
+            return;
+        }
+        const auto first_index = first_navigable_render_entry_index(render_entries);
+        const auto last_index = last_navigable_render_entry_index(render_entries);
+        if (window_.impl_->debug_selected_render_path.empty()) {
+            const std::size_t initial_index = delta < 0 ? last_index : first_index;
+            window_.impl_->debug_selected_render_path = render_entries[initial_index].path;
+            window_.request_frame(FrameRequestReason::DebugSelectionChanged);
+            return;
+        }
+        const auto current_index =
+            selected_render_entry_index(render_entries, window_.impl_->debug_selected_render_path);
+        const int next_index = std::clamp(static_cast<int>(current_index) + delta,
+                                          static_cast<int>(first_index),
+                                          static_cast<int>(last_index));
+        if (render_entries[static_cast<std::size_t>(next_index)].path ==
+            window_.impl_->debug_selected_render_path) {
+            return;
+        }
+        window_.impl_->debug_selected_render_path =
+            render_entries[static_cast<std::size_t>(next_index)].path;
+        sync_debug_selected_widget_from_render_selection();
+        window_.request_frame(FrameRequestReason::DebugSelectionChanged);
+    };
+
+    if (event.key == KeyCode::Escape && !window_.impl_->debug_widget_filter.empty()) {
+        set_debug_widget_filter({});
+        return true;
+    }
+    if (event.key == KeyCode::Backspace && !window_.impl_->debug_widget_filter.empty()) {
+        auto next_filter = window_.impl_->debug_widget_filter;
+        next_filter.pop_back();
+        set_debug_widget_filter(next_filter);
+        return true;
+    }
+    if (const auto typed = debug_filter_character(event.key, event.modifiers); typed.has_value()) {
+        auto next_filter = window_.impl_->debug_widget_filter;
+        next_filter += *typed;
+        set_debug_widget_filter(next_filter);
+        return true;
+    }
+    if (event.key == KeyCode::Up) {
+        move_debug_selection(-1);
+        return true;
+    }
+    if (event.key == KeyCode::Down) {
+        move_debug_selection(1);
+        return true;
+    }
+    if (event.key == KeyCode::Left) {
+        move_selected_frame(-1);
+        return true;
+    }
+    if (event.key == KeyCode::Right) {
+        move_selected_frame(1);
+        return true;
+    }
+    if (event.key == KeyCode::PageUp) {
+        move_selected_render(-1);
+        return true;
+    }
+    if (event.key == KeyCode::PageDown) {
+        move_selected_render(1);
+        return true;
+    }
+    if (event.key == KeyCode::Home && !inspector_entries.empty()) {
+        set_debug_selected_widget(
+            inspector_entries[first_navigable_entry_index(inspector_entries)].widget);
+        return true;
+    }
+    if (event.key == KeyCode::End && !inspector_entries.empty()) {
+        set_debug_selected_widget(
+            inspector_entries[last_navigable_entry_index(inspector_entries)].widget);
+        return true;
+    }
+
+    return false;
 }
 
 void Window::dispatch_key_event(const KeyEvent& event) {
@@ -3974,200 +4186,11 @@ void Window::dispatch_key_event(const KeyEvent& event) {
         }
     }
 
-    std::vector<std::shared_ptr<Widget>> overlay_widgets;
-    overlay_widgets.reserve(impl_->overlays.size());
-    for (const auto& overlay : impl_->overlays) {
-        overlay_widgets.push_back(overlay.widget);
-    }
-    auto inspector_entries =
-        build_inspector_entries(impl_->child.get(), overlay_widgets, impl_->debug_widget_filter);
-    const auto* selected_frame =
-        selected_history_frame(impl_->frame_history, impl_->debug_selected_frame_id);
-    auto render_entries = selected_frame != nullptr
-                              ? build_render_inspector_entries(selected_frame->render_snapshot)
-                              : std::vector<RenderInspectorEntry>{};
-    auto move_debug_selection = [this, &inspector_entries](int delta) {
-        if (inspector_entries.empty()) {
-            inspector().set_debug_selected_widget(nullptr);
-            return;
-        }
-        const auto normalized_selected =
-            normalized_selected_widget(inspector_entries, impl_->debug_selected_widget);
-        const auto first_index = first_navigable_entry_index(inspector_entries);
-        const auto last_index = last_navigable_entry_index(inspector_entries);
-        if (normalized_selected == nullptr) {
-            const std::size_t initial_index = delta < 0 ? last_index : first_index;
-            inspector().set_debug_selected_widget(inspector_entries[initial_index].widget);
-            return;
-        }
-        const auto current_index = selected_entry_index(inspector_entries, normalized_selected);
-        const int next_index = std::clamp(static_cast<int>(current_index) + delta,
-                                          static_cast<int>(first_index),
-                                          static_cast<int>(last_index));
-        inspector().set_debug_selected_widget(
-            inspector_entries[static_cast<std::size_t>(next_index)].widget);
-    };
-    auto move_selected_frame = [this](int delta) {
-        if (impl_->frame_history.empty()) {
-            return;
-        }
-        const auto current_index =
-            selected_history_index(impl_->frame_history, impl_->debug_selected_frame_id);
-        const auto next_index =
-            static_cast<std::size_t>(std::clamp(static_cast<int>(current_index) + delta,
-                                                0,
-                                                static_cast<int>(impl_->frame_history.size() - 1)));
-        const uint64_t next_frame_id = impl_->frame_history[next_index].frame_id;
-        if (impl_->debug_selected_frame_id == next_frame_id) {
-            return;
-        }
-        impl_->debug_selected_frame_id = next_frame_id;
-        inspector().sync_debug_selected_render_path();
-        request_frame(FrameRequestReason::DebugSelectionChanged);
-    };
-    auto move_selected_render = [this, &render_entries](int delta) {
-        if (render_entries.empty()) {
-            impl_->debug_selected_render_path.clear();
-            return;
-        }
-        const auto first_index = first_navigable_render_entry_index(render_entries);
-        const auto last_index = last_navigable_render_entry_index(render_entries);
-        if (impl_->debug_selected_render_path.empty()) {
-            const std::size_t initial_index = delta < 0 ? last_index : first_index;
-            impl_->debug_selected_render_path = render_entries[initial_index].path;
-            request_frame(FrameRequestReason::DebugSelectionChanged);
-            return;
-        }
-        const auto current_index =
-            selected_render_entry_index(render_entries, impl_->debug_selected_render_path);
-        const int next_index = std::clamp(static_cast<int>(current_index) + delta,
-                                          static_cast<int>(first_index),
-                                          static_cast<int>(last_index));
-        if (render_entries[static_cast<std::size_t>(next_index)].path ==
-            impl_->debug_selected_render_path) {
-            return;
-        }
-        impl_->debug_selected_render_path =
-            render_entries[static_cast<std::size_t>(next_index)].path;
-        inspector().sync_debug_selected_widget_from_render_selection();
-        request_frame(FrameRequestReason::DebugSelectionChanged);
-    };
-
-    if (event.type == KeyEvent::Type::Press) {
-        const auto ctrl_shift = Modifiers::Ctrl | Modifiers::Shift;
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::I) {
-            const auto has_panel = has_debug_overlay_flag(impl_->debug_overlay_flags,
-                                                          DebugOverlayFlags::InspectorPanel);
-            if (has_panel) {
-                impl_->debug_overlay_flags = static_cast<DebugOverlayFlags>(
-                    static_cast<uint32_t>(impl_->debug_overlay_flags) &
-                    ~static_cast<uint32_t>(DebugOverlayFlags::InspectorPanel));
-                impl_->debug_picker_enabled = false;
-            } else {
-                impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
-            }
-            request_frame(FrameRequestReason::DebugOverlayChanged);
-            return;
-        }
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::P) {
-            if (!has_debug_overlay_flag(impl_->debug_overlay_flags,
-                                        DebugOverlayFlags::InspectorPanel)) {
-                impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
-            }
-            inspector().set_debug_picker_enabled(!impl_->debug_picker_enabled);
-            return;
-        }
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::D) {
-            if (!has_debug_overlay_flag(impl_->debug_overlay_flags,
-                                        DebugOverlayFlags::InspectorPanel)) {
-                impl_->debug_overlay_flags |= DebugOverlayFlags::InspectorPanel;
-            }
-            const auto next_presentation =
-                impl_->debug_inspector_presentation == DebugInspectorPresentation::Overlay
-                    ? DebugInspectorPresentation::DockedRight
-                    : (impl_->debug_inspector_presentation ==
-                               DebugInspectorPresentation::DockedRight
-                           ? DebugInspectorPresentation::Detached
-                           : DebugInspectorPresentation::Overlay);
-            inspector().set_debug_inspector_presentation(next_presentation);
-            return;
-        }
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::W &&
-            has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            !impl_->debug_picker_enabled) {
-            (void)inspector().copy_selected_widget_details_to_clipboard();
-            return;
-        }
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::R &&
-            has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            !impl_->debug_picker_enabled) {
-            (void)inspector().copy_selected_render_node_details_to_clipboard();
-            return;
-        }
-        if (event.modifiers == ctrl_shift && event.key == KeyCode::F &&
-            has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) &&
-            !impl_->debug_picker_enabled) {
-            (void)inspector().copy_selected_frame_summary_to_clipboard();
-            return;
-        }
-        if (impl_->debug_picker_enabled && event.key == KeyCode::Escape) {
-            inspector().set_debug_picker_enabled(false);
-            return;
-        }
-        if (!impl_->debug_picker_enabled &&
-            has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel)) {
-            if (event.key == KeyCode::Escape && !impl_->debug_widget_filter.empty()) {
-                inspector().set_debug_widget_filter({});
-                return;
-            }
-            if (event.key == KeyCode::Backspace && !impl_->debug_widget_filter.empty()) {
-                auto next_filter = impl_->debug_widget_filter;
-                next_filter.pop_back();
-                inspector().set_debug_widget_filter(next_filter);
-                return;
-            }
-            if (const auto typed = debug_filter_character(event.key, event.modifiers);
-                typed.has_value()) {
-                auto next_filter = impl_->debug_widget_filter;
-                next_filter += *typed;
-                inspector().set_debug_widget_filter(next_filter);
-                return;
-            }
-            if (event.key == KeyCode::Up) {
-                move_debug_selection(-1);
-                return;
-            }
-            if (event.key == KeyCode::Down) {
-                move_debug_selection(1);
-                return;
-            }
-            if (event.key == KeyCode::Left) {
-                move_selected_frame(-1);
-                return;
-            }
-            if (event.key == KeyCode::Right) {
-                move_selected_frame(1);
-                return;
-            }
-            if (event.key == KeyCode::PageUp) {
-                move_selected_render(-1);
-                return;
-            }
-            if (event.key == KeyCode::PageDown) {
-                move_selected_render(1);
-                return;
-            }
-            if (event.key == KeyCode::Home && !inspector_entries.empty()) {
-                inspector().set_debug_selected_widget(
-                    inspector_entries[first_navigable_entry_index(inspector_entries)].widget);
-                return;
-            }
-            if (event.key == KeyCode::End && !inspector_entries.empty()) {
-                inspector().set_debug_selected_widget(
-                    inspector_entries[last_navigable_entry_index(inspector_entries)].widget);
-                return;
-            }
-        }
+    if (event.type == KeyEvent::Type::Press &&
+        (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) ||
+         event.modifiers == (Modifiers::Ctrl | Modifiers::Shift)) &&
+        inspector().handle_key_press(event)) {
+        return;
     }
 
     if (dispatch_shortcut(event)) {
