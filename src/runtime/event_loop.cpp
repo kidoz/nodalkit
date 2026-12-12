@@ -40,7 +40,7 @@ struct EventLoop::Impl {
         CallbackHandle handle;
         std::chrono::steady_clock::time_point fire_at;
         std::chrono::milliseconds interval; // 0 for one-shot
-        std::function<void()> callback;
+        std::shared_ptr<std::function<void()>> callback;
         std::string source_label;
         bool cancelled = false;
     };
@@ -233,7 +233,7 @@ CallbackHandle EventLoop::set_timeout(std::chrono::milliseconds delay,
         h,
         std::chrono::steady_clock::now() + delay,
         std::chrono::milliseconds{0},
-        std::move(callback),
+        std::make_shared<std::function<void()>>(std::move(callback)),
         std::string(source_label),
         false,
     });
@@ -248,7 +248,7 @@ CallbackHandle EventLoop::set_interval(std::chrono::milliseconds interval,
         h,
         std::chrono::steady_clock::now() + interval,
         interval,
-        std::move(callback),
+        std::make_shared<std::function<void()>>(std::move(callback)),
         std::string(source_label),
         false,
     });
@@ -363,7 +363,7 @@ bool EventLoop::poll() {
             live->cancelled = true;
         }
         const auto started_at = std::chrono::steady_clock::now();
-        firing.callback();
+        (*firing.callback)();
         const auto finished_at = std::chrono::steady_clock::now();
         append_trace_event(impl_->trace_events,
                            impl_->diagnostics_origin,

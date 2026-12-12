@@ -280,3 +280,15 @@ TEST_CASE("Nested poll consumes another due interval only once", "[event_loop]")
     loop.poll();
     REQUIRE(calls == 1);
 }
+
+TEST_CASE("An interval retains its registered callable", "[event_loop]") {
+    nk::EventLoop loop;
+    int count = 0;
+    auto timer = loop.set_interval(1ms, [i = 0, &count]() mutable { count = ++i; });
+    for (int tick = 1; tick <= 3; ++tick) {
+        std::this_thread::sleep_for(3ms);
+        REQUIRE(loop.poll());
+        CHECK(count == tick);
+    }
+    loop.cancel(timer);
+}
