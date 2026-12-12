@@ -993,6 +993,8 @@ void force_symbol_references() {
         &nk::WindowInspector::save_frame_trace_json_file);
     (void)static_cast<nk::Result<void> (nk::WindowInspector::*)(std::string_view) const>(
         &nk::WindowInspector::save_debug_bundle);
+    (void)static_cast<nk::Result<void> (nk::WindowInspector::*)(std::string_view) const>(
+        &nk::WindowInspector::save_support_bundle);
     (void)static_cast<std::vector<nk::TraceEvent> (nk::WindowInspector::*)() const>(
         &nk::WindowInspector::debug_selected_frame_runtime_events);
     (void)static_cast<std::string (nk::WindowInspector::*)() const>(

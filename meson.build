@@ -40,6 +40,7 @@ nk_sources = files(
     'src/platform/application.cpp',
     'src/platform/drag_drop.cpp',
     'src/platform/window.cpp',
+    'src/platform/window_support_bundle.cpp',
     'src/platform/platform_backend.cpp',
     'src/platform/system_preferences.cpp',
     'src/debug/diagnostics.cpp',

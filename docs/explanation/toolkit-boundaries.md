@@ -48,10 +48,10 @@ releases, or would starve the toolkit's frame and input dispatch.
 
 ## Why capture and diagnostics are split the way they are
 
-NodalKit's diagnostics write a directory of toolkit-level artifacts: widget
-trees, frame timings, render snapshots, traces, and screenshots. It does not
-know about your logs, crash summaries, or domain state, and it does not
-archive. The [support bundle pattern](../how-to/export-a-support-bundle.md)
+NodalKit's support export includes widget structure, frame timings and a
+frame trace. Full local captures also include application text, render
+snapshots and screenshots. Applications own their logs, crash summaries,
+domain state and archiving. The [support bundle pattern](../how-to/export-a-support-bundle.md)
 is therefore additive: the toolkit writes its files, the application writes
 its own beside them under distinct names, and the application decides
 whether to zip the result. This keeps the toolkit's output stable and lets

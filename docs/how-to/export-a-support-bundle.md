@@ -1,45 +1,48 @@
 # Export a support bundle
 
-This guide shows how to produce one shareable directory that contains
-NodalKit's widget, frame, render, and trace diagnostics together with your
-application's own logs and summaries. What each NodalKit diagnostic contains
-is listed in [Diagnostics facilities](../reference/diagnostics.md).
+Use a support export to share widget structure, frame metrics and timings.
+Review any additional application logs or summaries before including them.
+[Diagnostics facilities](../reference/diagnostics.md) describes the available
+artifacts.
 
 The showcase example exports a bundle from a menu action; see
 [`examples/showcase/showcase_app.cpp`](../../examples/showcase/showcase_app.cpp).
 
-## Write the NodalKit bundle, then add your files beside it
+## Start with a support export
 
-`window.inspector().save_debug_bundle(directory)` writes into a directory
-you choose. The integration pattern is: call it, then drop your own files
-beside its output so one directory (or one zip of it) contains everything a
-bug report needs.
+Call `window.inspector().save_support_bundle(path)` with a **new directory**
+under a location controlled by the user. An existing directory is rejected so
+a previous screenshot or log cannot accidentally be included. Only share the
+directory after the call succeeds.
 
 ```cpp
 #include <nk/platform/window.h>
 #include <nk/platform/window_inspector.h>
 
-#include <filesystem>
-
-void export_support_bundle(nk::Window& window, const CxbxSession& session) {
-    const std::filesystem::path dir = chosen_bundle_directory();
-
-    // 1. NodalKit widget/frame/render/trace diagnostics.
-    (void)window.inspector().save_debug_bundle(dir.string());
-
-    // 2. Application-domain logs and summaries, written alongside.
-    std::filesystem::copy_file(session.log_path(), dir / "cxbx.log",
-                               std::filesystem::copy_options::overwrite_existing);
-    write_text(dir / "hle_coverage.json", session.parsed_hle_coverage());
-    write_text(dir / "crash_summary.txt", session.last_crash_summary());
-    write_text(dir / "platform.txt", collect_build_and_os_metadata());
+nk::Result<void> export_support_bundle(nk::Window& window, std::string_view path) {
+    return window.inspector().save_support_bundle(path);
 }
 ```
 
-`CxbxSession`, `chosen_bundle_directory()`, and `write_text()` are
-placeholders for your application's own types and helpers.
-`save_debug_bundle()` takes a string view and returns a `Result<void>`;
-check it if you want to report a failed export to the user.
+The export contains three files. The [diagnostic readers](../reference/diagnostics.md)
+can open them individually.
+
+- `widget_tree.json` retains structure, geometry, roles, state and counters.
+- `frame_diagnostics.json` contains frame timings and counters.
+- `frame_trace.json` contains frame phases without application task labels.
+
+The export omits application text, render snapshots and screenshots. Review
+even structural data before sending it. If a screenshot is necessary, ask
+the user to review the pixels before adding one with
+`save_debug_screenshot_ppm_file()`. Review and redact application logs and
+paths separately.
+
+## Keep full captures local
+
+`window.inspector().save_debug_bundle(directory)` still provides the full
+capture for `nk_debug_bundle_view`. It includes screenshots, window titles,
+ordinary editor values even on hidden pages, render details and task labels.
+Treat it as private debugging data.
 
 ## Keep the files apart
 
@@ -47,8 +50,8 @@ check it if you want to report a failed export to the user.
   names; give yours distinct names (`cxbx.log`, `hle_coverage.json`) so
   nothing collides.
 - Stream live logs through [`LogView`](../../include/nk/widgets/log_view.h)
-  and reuse its `export_text()` for the log portion of the bundle, so the
-  bundle matches exactly what the user saw.
+  and review its `export_text()` output for private information before
+  including any excerpts.
 - Zip on export if you want a single artifact. NodalKit writes a directory
   and leaves archiving to the app.
 

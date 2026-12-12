@@ -51,7 +51,11 @@ public:
     [[nodiscard]] Result<void>
     save_frame_diagnostics_artifact_json_file(std::string_view path) const;
     [[nodiscard]] Result<void> save_frame_trace_json_file(std::string_view path) const;
+    /// Full local capture including application text, hidden values and pixels.
     [[nodiscard]] Result<void> save_debug_bundle(std::string_view directory_path) const;
+    /// Create a new directory containing widget structure and frame metrics.
+    /// Omits application text, runtime labels, render snapshots and screenshots.
+    [[nodiscard]] Result<void> save_support_bundle(std::string_view directory_path) const;
     [[nodiscard]] std::vector<TraceEvent> debug_selected_frame_runtime_events() const;
     [[nodiscard]] std::string dump_selected_frame_summary() const;
     [[nodiscard]] Result<void> copy_selected_frame_summary_to_clipboard() const;

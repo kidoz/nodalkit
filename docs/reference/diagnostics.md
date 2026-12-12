@@ -22,12 +22,13 @@ fallback before comparing GPU workloads.
 
 | Facility | Entry points | Contents |
 | -------- | ------------ | -------- |
-| Widget-tree dumps | `window.inspector().debug_tree()`, `format_widget_debug_tree`, `format_widget_debug_json` | Each node's accessibility role, name, state, and relations. The text form is suited to diffing in tests; the JSON form round-trips through `parse_widget_debug_json` and the `load_`/`save_widget_debug_json_file` helpers. |
+| Widget-tree dumps | `window.inspector().debug_tree()`, `format_widget_debug_tree`, `format_widget_debug_json` | Each node's accessibility role, name, value, state, and relations, including hidden widgets. The text form is suited to diffing in tests; the JSON form round-trips through `parse_widget_debug_json` and the `load_`/`save_widget_debug_json_file` helpers. |
 | Frame diagnostics | `FrameDiagnostics`, `build_frame_time_histogram`, `format_frame_diagnostics_artifact_json` | Per-frame timing and a histogram of hotspots (measure, allocate, snapshot, text churn). |
 | Render snapshots | `build_render_snapshot`, `format_render_snapshot_json` | The render node tree for the current scene, with JSON load and save helpers. |
 | Trace export | `format_frame_diagnostics_trace_json` | A Chrome trace-event array you can load in `chrome://tracing`. |
 | Screenshots | `window.inspector().capture_debug_screenshot()`, `save_debug_screenshot_ppm_file(path)` | The window pixels as RGBA8 plus the `source_backend` they came from, or the same data written as a binary PPM. |
-| One-call bundle | `window.inspector().save_debug_bundle(directory)` | Writes the artifacts above into the given directory and returns a `Result<void>`. |
+| Support export | `window.inspector().save_support_bundle(new_directory)` | Creates a fresh directory with widget structure, frame metrics and a frame-only trace. Excludes application text and screenshots. |
+| Full local bundle | `window.inspector().save_debug_bundle(directory)` | Writes the artifacts above into the given directory and returns a `Result<void>`. |
 
 ## Screenshot source
 

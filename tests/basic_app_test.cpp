@@ -7378,3 +7378,47 @@ TEST_CASE("Focus transitions recheck ownership after callbacks", "[app][focus]")
     CHECK_FALSE(window.current_text_input_state());
 }
 
+TEST_CASE("Support exports omit free text and reject preexisting directories",
+          "[app][inspector][privacy]") {
+    nk::Application app(0, nullptr);
+    nk::Window window({.title = "marker-title"});
+    auto root = nk::Box::create();
+    auto visible = nk::TextField::create("marker-visible");
+    visible->set_debug_name("marker-debug");
+    visible->set_placeholder("marker-placeholder");
+    visible->add_style_class("marker-class");
+    auto hidden = nk::TextField::create("marker-hidden");
+    hidden->set_visible(false);
+    auto secure = nk::TextField::create("marker-secure");
+    secure->set_secure_text_entry(true);
+    root->append(visible);
+    root->append(hidden);
+    root->append(secure);
+    window.set_child(root);
+    window.present();
+    app.event_loop().post([] {}, "marker-task");
+    REQUIRE(app.event_loop().poll());
+    auto& inspector = window.inspector();
+    REQUIRE(inspector.dump_widget_tree_json().contains("marker-hidden"));
+    REQUIRE_FALSE(inspector.dump_widget_tree_json().contains("marker-secure"));
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("nk-support-" +
+                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(inspector.save_support_bundle(dir.string()));
+    CHECK_FALSE(inspector.save_support_bundle(dir.string()));
+    CHECK_FALSE(std::filesystem::exists(dir / "screenshot.ppm"));
+    for (const auto& file : std::filesystem::directory_iterator(dir)) {
+        std::ifstream input(file.path(), std::ios::binary);
+        REQUIRE(input.good());
+        std::ostringstream data;
+        data << input.rdbuf();
+        CHECK_FALSE(data.str().contains("marker-"));
+    }
+    auto tree = nk::load_widget_debug_json_file((dir / "widget_tree.json").string());
+    REQUIRE(tree);
+    REQUIRE(tree->children.size() == 1);
+    CHECK(tree->children.front().children.size() == 3);
+    CHECK(nk::load_frame_diagnostics_artifact_json_file((dir / "frame_diagnostics.json").string()));
+    CHECK(nk::load_frame_diagnostics_trace_json_file((dir / "frame_trace.json").string()));
+    std::filesystem::remove_all(dir);
+}
