@@ -17,8 +17,10 @@
 #include <nk/platform/platform_backend.h>
 #include <nk/platform/spell_checker.h>
 #include <nk/platform/window.h>
+#include <nk/platform/window_inspector.h>
 #include <nk/platform/windows_interop.h>
 #include <nk/widgets/button.h>
+#include <nk/widgets/text_field.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -492,6 +494,44 @@ void pump_window_messages() {
 }
 
 } // namespace
+
+TEST_CASE("Native editor input bypasses the inspector and commits once",
+          "[windows][native][inspector]") {
+    nk::Application app(0, nullptr);
+    nk::Window window;
+    auto field = nk::TextField::create("");
+    SECTION("secure editor") {
+        field->set_secure_text_entry(true);
+    }
+    SECTION("ordinary editor") {
+        field->set_secure_text_entry(false);
+    }
+    window.set_child(field);
+    window.present();
+    const HWND hwnd = nk::window_hwnd(window);
+    REQUIRE(hwnd != nullptr);
+    field->grab_focus();
+    REQUIRE(app.event_loop().poll());
+    REQUIRE(window.current_text_input_state().has_value());
+    auto& inspector = window.inspector();
+    inspector.set_debug_overlay_flags(nk::DebugOverlayFlags::InspectorPanel);
+    inspector.set_debug_widget_filter("existing");
+
+    // A layout can commit a different character from the physical key.
+    SendMessageW(hwnd, WM_KEYDOWN, 'Q', 1);
+    CHECK(field->text().empty());
+    SendMessageW(hwnd, WM_CHAR, L'\u00e9', 1);
+    SendMessageW(hwnd, WM_KEYUP, 'Q', 1);
+    CHECK(field->text() == "\xC3\xA9");
+    CHECK(inspector.debug_widget_filter() == "existing");
+
+    SendMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    field->set_sensitive(false);
+    SendMessageW(hwnd, WM_SETFOCUS, 0, 0);
+    CHECK_FALSE(window.current_text_input_state());
+    SendMessageW(hwnd, WM_CHAR, L'x', 1);
+    CHECK(field->text() == "\xC3\xA9");
+}
 
 TEST_CASE("IME composition lifecycle follows window messages", "[windows][native]") {
     nk::Application app(0, nullptr);
