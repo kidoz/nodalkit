@@ -7442,13 +7442,17 @@ TEST_CASE("Support exports omit free text and reject preexisting directories",
     REQUIRE(inspector.save_support_bundle(dir.string()));
     CHECK_FALSE(inspector.save_support_bundle(dir.string()));
     CHECK_FALSE(std::filesystem::exists(dir / "screenshot.ppm"));
+    std::size_t file_count = 0;
     for (const auto& file : std::filesystem::directory_iterator(dir)) {
+        ++file_count;
+        REQUIRE(file.is_regular_file());
         std::ifstream input(file.path(), std::ios::binary);
         REQUIRE(input.good());
         std::ostringstream data;
         data << input.rdbuf();
         CHECK_FALSE(data.str().contains("marker-"));
     }
+    CHECK(file_count == 3);
     auto tree = nk::load_widget_debug_json_file((dir / "widget_tree.json").string());
     REQUIRE(tree);
     REQUIRE(tree->children.size() == 1);
