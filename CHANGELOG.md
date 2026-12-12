@@ -2,6 +2,92 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.2] - 2026-12-12
+
+The seventh patch release of the NodalKit framework. 0.7.2 keeps the widget
+tree, layout system, theming, diagnostics, and platform integration of 0.7.1
+and hardens input ownership and callback lifetimes. Disabled or hidden
+subtrees no longer receive focus or pointer input; inspector filters leave
+keystrokes with the focused editor; and signals, properties, timers, and idle
+callbacks survive cancellation and teardown without dangling references. The
+release also adds a privacy-safe support export, publishes Windows clipboard
+text from a native owner, and rejects settings files that exceed the load
+limit.
+
+### Support Matrix for 0.7.2
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan and macOS Metal remain experimental and
+    earlier in correctness confidence than the software render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Added
+*   **Support Export:** `WindowInspector::save_support_bundle()` creates a new
+    directory containing `widget_tree.json` (structure, geometry, roles,
+    state, and counters), `frame_diagnostics.json`, and `frame_trace.json`.
+    It omits application text, runtime labels, render snapshots, and
+    screenshots, and it rejects an existing directory so an earlier capture
+    cannot be shared by mistake. `save_debug_bundle()` remains the full local
+    capture for private debugging. The how-to and diagnostics reference
+    describe the split, and the showcase exports the support form.
+
+### Fixed
+*   **Focus and Input Ownership:** hit testing skips invisible and
+    insensitive widgets and their subtrees, so a disabled control cannot be
+    pressed and a disabled dialog cannot pass input to the window beneath it.
+    Focus is cleared when the focused widget or an ancestor stops being
+    focusable, visible, or sensitive, and each focus transition revalidates
+    the incoming target after listeners run. Hover, press, and focus restore
+    state also survive a listener that disables a widget, detaches the root,
+    or closes the window during dispatch.
+*   **Inspector and Editor Input:** the inspector's filter and navigation
+    keys no longer consume keystrokes while an editor owns text input, so a
+    secure or ordinary editor keeps typing with the inspector open. Wayland
+    and Win32 mark key events whose printable text arrives separately, and
+    the text field ignores the key press so each character is committed once
+    instead of twice.
+*   **Callback Lifetimes:** signal slots share mutable callable state between
+    direct and queued deliveries; interval timers keep their callable state
+    across polls; and cancelling an idle stops later callbacks in the same
+    batch while idles added during a batch wait for the next poll. Property
+    bindings now expire with either endpoint or their returned handle, follow
+    moved properties, and cancel queued updates when the target is destroyed
+    instead of touching freed state.
+*   **Windows Clipboard:** clipboard text is owned by a hidden native window
+    instead of a process-local cache. Reads return what the system clipboard
+    actually holds, a failed or empty write no longer substitutes stale text
+    or clobbers another application's selection, and publishing works before
+    the first visible window exists.
+*   **Settings Size Limit:** `Settings::save()` refuses an encoding that would
+    exceed the 1 MiB load limit, so a large value fails without replacing the
+    last readable settings file.
+
+### Changed
+*   **Diagnostics:** the toolkit-level support export is documented separately
+    from the full local debug bundle, so applications can share widget
+    structure and frame metrics without application text or pixels.
+*   **Inspector Performance:** the inspector builds its widget entry list only
+    for the interactions and rendering that need it instead of enumerating
+    the tree on every key and pointer event.
+*   **CI:** workflow actions are pinned to immutable commit SHAs and the CI
+    token is restricted to read-only contents.
+*   **Test Coverage:** the native Vulkan remap case waits for drawn frames,
+    widget clock tests drain first-frame setup, Windows covers clipboard
+    publishing before the first window, native editor input with the
+    inspector open, and blocked clipboard writes, and support-export tests
+    check the artifact set and omitted text.
+
 ## [0.7.1] - 2026-11-22
 
 The sixth patch release of the NodalKit framework. 0.7.1 keeps the widget
