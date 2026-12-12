@@ -1262,6 +1262,8 @@ TEST_CASE("Spinner clock stops for hide, detach, and a hidden window",
     auto spinner = nk::Spinner::create();
     window.set_child(spinner);
     window.present();
+    // Drain first-frame renderer setup before timing the animation.
+    app.event_loop().poll();
 
     const nk::Rect allocation{0.0F, 0.0F, 32.0F, 32.0F};
     const auto initial = paint_rounded_rects(*spinner, allocation);
@@ -1303,6 +1305,7 @@ TEST_CASE("Spinner clock stops for hide, detach, and a hidden window",
     REQUIRE(timer_count(app.event_loop(), "spinner-motion") == 0);
 
     window.present();
+    app.event_loop().poll();
     const auto hidden = paint_rounded_rects(*spinner, allocation);
     REQUIRE(pump_until(app.event_loop(), std::chrono::milliseconds{300}, [&] {
         return paint_rounded_rects(*spinner, allocation) != hidden;
@@ -1326,6 +1329,7 @@ TEST_CASE("ProgressBar clock follows time, keeps pulse, and honors reduced motio
     bar->set_fraction(-1.0F);
     window.set_child(bar);
     window.present();
+    app.event_loop().poll();
 
     const nk::Rect allocation{0.0F, 0.0F, 200.0F, 8.0F};
     const auto initial = paint_rounded_rects(*bar, allocation);
