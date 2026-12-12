@@ -281,6 +281,22 @@ TEST_CASE("Nested poll consumes another due interval only once", "[event_loop]")
     REQUIRE(calls == 1);
 }
 
+TEST_CASE("Idles can cancel later callbacks in their batch", "[event_loop]") {
+    nk::EventLoop loop;
+    nk::CallbackHandle victim;
+    std::vector<int> calls;
+    (void)loop.add_idle([&] {
+        calls.push_back(1);
+        loop.cancel(victim);
+        (void)loop.add_idle([&] { calls.push_back(3); });
+        CHECK(loop.poll());
+    });
+    victim = loop.add_idle([&] { calls.push_back(2); });
+    CHECK(loop.poll());
+    CHECK(calls == std::vector<int>{1, 3});
+    CHECK_FALSE(loop.poll());
+}
+
 TEST_CASE("An interval retains its registered callable", "[event_loop]") {
     nk::EventLoop loop;
     int count = 0;

@@ -55,7 +55,7 @@ struct EventLoop::Impl {
         bool cancelled = false;
     };
 
-    std::vector<IdleEntry> idle_callbacks;
+    std::deque<IdleEntry> idle_callbacks;
     std::vector<TraceEvent> trace_events;
 
     [[nodiscard]] CallbackHandle next_handle() { return {next_handle_id++}; }
@@ -384,10 +384,14 @@ bool EventLoop::poll() {
     std::erase_if(impl_->timers, [](const auto& t) { return t.cancelled; });
 
     // Run idle callbacks if nothing else happened.
-    if (!did_work) {
-        auto idles = std::move(impl_->idle_callbacks);
-        impl_->idle_callbacks.clear();
-        for (auto& idle : idles) {
+    if (!did_work && !impl_->idle_callbacks.empty()) {
+        // Leave unstarted entries visible to cancel(), including during nested
+        // polls. Idles added by this batch wait for a later poll.
+        auto& pending = impl_->idle_callbacks;
+        const auto last_id = pending.back().handle.id;
+        while (!pending.empty() && pending.front().handle.id <= last_id) {
+            auto idle = std::move(pending.front());
+            pending.pop_front();
             if (idle.cancelled) {
                 continue;
             }
