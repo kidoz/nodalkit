@@ -11,6 +11,7 @@
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/form_field.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
@@ -123,5 +124,22 @@ TEST_CASE("Numeric table sorting preserves ties and resize does not sort") {
     table->resize_column(1, 1);
     CHECK(table->columns()[1].width == table->min_column_width());
     CHECK(table->sort_direction() == DataTableSortDirection::Descending);
+}
+
+TEST_CASE("Validation allows incomplete text then associates and clears the error") {
+    Window host({.title = "Form", .width = 300, .height = 200});
+    auto field = FormField::create("code", TextField::create(), [](std::string_view text) {
+        return text.size() == 3 ? "" : "Enter three characters";
+    });
+    host.set_child(field);
+    field->editor().set_text("a");
+    CHECK(field->error().empty());
+    CHECK_FALSE(FormField::validate_all(std::array{field}));
+    CHECK(field->error() == "Enter three characters");
+    CHECK_FALSE(field->editor().ensure_accessible().relations().empty());
+    host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "bc"});
+    CHECK(field->error().empty());
+    CHECK(field->editor().ensure_accessible().relations().empty());
+    CHECK(field->validate());
 }
 } // namespace
