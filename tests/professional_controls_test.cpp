@@ -13,6 +13,7 @@
 #include <nk/render/renderer.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/widgets/breadcrumb_bar.h>
+#include <nk/widgets/chart_view.h>
 #include <nk/widgets/code_editor.h>
 #include <nk/widgets/dock_manager.h>
 #include <nk/widgets/file_browser.h>
@@ -322,5 +323,54 @@ TEST_CASE("Code folds skip hidden lines without rewriting the document") {
     REQUIRE(editor->handle_key_event(key(KeyCode::F9)));
     REQUIRE(editor->handle_text_input_event({.type = TextInputEvent::Type::Commit, .text = "a"}));
     CHECK_FALSE(editor->folded(0));
+}
+
+TEST_CASE("All chart modes render at fractional scale with accessible value navigation") {
+    auto chart = ChartView::create();
+    chart->allocate({0, 0, 320, 180});
+    REQUIRE(chart->set_points({{"A", 1}, {"B", 4}, {"C", 2}}));
+    for (auto mode : {ChartType::Line, ChartType::Bar, ChartType::Area, ChartType::Pie}) {
+        REQUIRE(chart->set_type(mode));
+        REQUIRE(chart->handle_key_event(key(KeyCode::End)));
+        CHECK(chart->accessible()->value().find("C") != std::string_view::npos);
+        auto root = paint(*chart);
+        for (float scale : {1.25F, 1.5F, 1.75F}) {
+            CAPTURE(mode, scale);
+            SoftwareRenderer renderer;
+            renderer.begin_frame({320, 180}, scale);
+            renderer.render(*root);
+            renderer.end_frame();
+            auto pixels = renderer.pixel_data();
+            REQUIRE(pixels);
+            int color = 0;
+            for (int i = 0; i < static_cast<int>(320 * scale) * static_cast<int>(180 * scale);
+                 ++i) {
+                if (std::abs(int(pixels[i * 4]) - pixels[i * 4 + 2]) > 30) {
+                    ++color;
+                }
+            }
+            CHECK(color > 100);
+            if (mode == ChartType::Area) {
+                // A horizontal scan below the curve should have one fill color.
+                auto pixel = [&](int x) {
+                    return pixels +
+                           4 * (static_cast<int>(130 * scale) * static_cast<int>(320 * scale) + x);
+                };
+                auto first = pixel(static_cast<int>(80 * scale));
+                for (int x = static_cast<int>(80 * scale); x < static_cast<int>(240 * scale); ++x) {
+                    REQUIRE(std::equal(first, first + 4, pixel(x)));
+                }
+            }
+        }
+    }
+    CHECK_FALSE(chart->set_points({{"negative", -1}}));
+    CHECK_FALSE(chart->set_points({{"nan", std::numeric_limits<double>::quiet_NaN()}}));
+    CHECK(chart->points().size() == 3);
+    CHECK(chart->set_type(ChartType::Bar));
+    CHECK(chart->set_points({{"debit", -2}, {"credit", 3}}));
+    CHECK_FALSE(chart->set_type(ChartType::Pie));
+    CHECK(chart->handle_mouse_event(
+        {.type = MouseEvent::Type::Press, .x = 230, .y = 80, .button = 1}));
+    CHECK(chart->selected_index() == 1);
 }
 } // namespace

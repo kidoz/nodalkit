@@ -61,6 +61,7 @@ nk_sources = files(
     'src/widgets/form_field.cpp',
     'src/widgets/property_grid.cpp',
     'src/widgets/dock_panel.cpp',
+    'src/widgets/chart_view.cpp',
     'src/widgets/tree_table.cpp',
     'src/widgets/dock_manager.cpp',
     'src/widgets/notification_center.cpp',
