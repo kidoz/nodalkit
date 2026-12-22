@@ -34,8 +34,10 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <future>
 #include <imm.h>
 #include <memory>
+#include <thread>
 // ole2.h pulls in windows.h (EXTERN_C and friends) and sorts before
 // shellapi.h, so the include sorter keeps the order the shell header needs.
 #include <ole2.h>
@@ -131,6 +133,24 @@ TEST_CASE("Win32 text transfers use the extent of the locked allocation", "[wind
     REQUIRE(oversized != nullptr);
     CHECK_FALSE(nk::detail::read_global_unicode_text(oversized).has_value());
     CHECK(GlobalFree(oversized) == nullptr);
+}
+
+TEST_CASE("Clipboard publishing survives a short concurrent native read", "[windows][clipboard]") {
+    nk::Application app(0, nullptr);
+    std::promise<bool> locked;
+    auto ready = locked.get_future();
+    std::jthread reader([&] {
+        const bool opened = OpenClipboard(nullptr) != FALSE;
+        locked.set_value(opened);
+        if (opened) {
+            Sleep(1);
+            CloseClipboard();
+        }
+    });
+    REQUIRE(ready.get());
+    app.set_clipboard_text("after native read");
+    reader.join();
+    CHECK(app.clipboard_text() == "after native read");
 }
 
 TEST_CASE("Clipboard interoperates with a native owner after a failed write",

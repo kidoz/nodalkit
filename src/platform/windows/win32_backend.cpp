@@ -69,6 +69,24 @@ struct LocalDropFiles {
 
 #pragma pack(pop)
 
+// Clipboard listeners may briefly hold the lock immediately after a copy.
+// Bound the wait and never wait for a lock owned by this UI thread.
+bool open_clipboard_with_retry(HWND owner) {
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        if (OpenClipboard(owner)) {
+            return true;
+        }
+        const HWND reader = GetOpenClipboardWindow();
+        if (reader && GetWindowThreadProcessId(reader, nullptr) == GetCurrentThreadId()) {
+            return false;
+        }
+        if (attempt < 3) {
+            Sleep(1);
+        }
+    }
+    return false;
+}
+
 std::wstring utf8_to_wide(std::string_view text) {
     if (text.empty()) {
         return {};
@@ -2923,7 +2941,7 @@ bool Win32Backend::supports_clipboard_text() const {
 std::string Win32Backend::clipboard_text() const {
     // A previous write may have failed, or another application may have
     // replaced the selection. Never substitute stale local text.
-    if (!OpenClipboard(nullptr)) {
+    if (!open_clipboard_with_retry(nullptr)) {
         return {};
     }
 
@@ -2968,7 +2986,7 @@ void Win32Backend::set_clipboard_text(std::string_view text) {
     GlobalUnlock(storage);
 
     bool transferred = false;
-    if (OpenClipboard(impl_->clipboard_owner)) {
+    if (open_clipboard_with_retry(impl_->clipboard_owner)) {
         transferred = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, storage) != nullptr;
         CloseClipboard();
     }
