@@ -13,6 +13,7 @@
 #include <nk/render/renderer.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/widgets/breadcrumb_bar.h>
+#include <nk/widgets/dock_manager.h>
 #include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/notification_center.h>
@@ -195,5 +196,35 @@ TEST_CASE("Wizard gates forward navigation and emits one completion per run") {
     CHECK(wizard->current_step() == 0);
     CHECK_FALSE(wizard->finished());
     CHECK(seen == std::vector<int>{0, 1, 0, 1, 0});
+}
+
+TEST_CASE("Restoring multiple tools preserves floating edges and rejects partial layouts") {
+    Sandbox s;
+    Settings settings(s.dir / "layout");
+    auto manager = DockManager::create(Label::create("Main"));
+    REQUIRE(manager->add_panel("left", "Files", Label::create("File"), DockPlacement::Left));
+    REQUIRE(manager->add_panel("bottom", "Log", Label::create("Run"), DockPlacement::Bottom));
+    CHECK_FALSE(manager->add_panel("left", "Duplicate", Label::create()));
+    auto* a = manager->panel("left");
+    auto* b = manager->panel("bottom");
+    REQUIRE(a);
+    REQUIRE(b);
+    a->set_tool_fraction(.25F);
+    b->set_placement(DockPlacement::Floating);
+    manager->save_layout(settings, "layout");
+    REQUIRE(settings.save());
+    b->set_placement(DockPlacement::Top);
+    a->set_placement(DockPlacement::Right);
+    REQUIRE(settings.load());
+    REQUIRE(manager->restore_layout(settings, "layout"));
+    manager->allocate({0, 0, 700, 400});
+    CHECK(a->placement() == DockPlacement::Left);
+    CHECK(a->tool_fraction() == .25F);
+    REQUIRE(b->floating_window());
+    b->floating_window()->request_close();
+    CHECK(b->placement() == DockPlacement::Bottom);
+    settings.set_string_list("layout", {"1", "bottom", "0", "0", "0.5", "left", "1", "0", "nan"});
+    CHECK_FALSE(manager->restore_layout(settings, "layout"));
+    CHECK(b->placement() == DockPlacement::Bottom);
 }
 } // namespace

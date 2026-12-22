@@ -15,6 +15,7 @@ public:
     ~DockPanel() override;
     [[nodiscard]] DockPlacement placement() const;
     void set_placement(DockPlacement placement);
+    [[nodiscard]] DockPlacement docked_edge() const;
     /// Fraction of the split occupied by the tool, clamped to 10-90 percent.
     [[nodiscard]] float tool_fraction() const;
     void set_tool_fraction(float fraction);

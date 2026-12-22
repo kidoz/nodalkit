@@ -75,6 +75,10 @@ DockPlacement DockPanel::placement() const {
     return impl_->split ? impl_->edge : DockPlacement::Floating;
 }
 
+DockPlacement DockPanel::docked_edge() const {
+    return impl_->edge;
+}
+
 Window* DockPanel::floating_window() const {
     return impl_->split ? nullptr : impl_->window.get();
 }
