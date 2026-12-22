@@ -16,6 +16,7 @@
 #include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/notification_center.h>
+#include <nk/widgets/wizard.h>
 #include <stdexcept>
 
 namespace {
@@ -157,5 +158,42 @@ TEST_CASE("Notifications persist order, read state and arbitrary text") {
     REQUIRE(notices->dismiss(0));
     notices->mark_all_read();
     CHECK(notices->unread_count() == 0);
+}
+
+TEST_CASE("Wizard gates forward navigation and emits one completion per run") {
+    auto wizard = Wizard::create();
+    CHECK_FALSE(wizard->next());
+    bool valid = false;
+    std::vector<int> seen;
+    (void)wizard->on_step_changed().connect([&](int i) {
+        seen.push_back(i);
+        CHECK(wizard->error().empty());
+        auto title = wizard->children().front()->accessible();
+        REQUIRE(title);
+        CHECK(title->role() == AccessibleRole::Status);
+        CHECK(title->name().ends_with(i == 0 ? "Name" : "Review"));
+    });
+    wizard->add_step("Name", Label::create("Details"), [&] { return valid ? "" : "Required"; });
+    wizard->add_step("Review", Label::create("Ready"));
+    int done = 0;
+    (void)wizard->on_finished().connect([&] { ++done; });
+    CHECK_FALSE(wizard->next());
+    CHECK(wizard->error() == "Required");
+    CHECK(wizard->children()[2]->accessible()->name() == "Required");
+    CHECK_FALSE(wizard->back());
+    valid = true;
+    REQUIRE(wizard->next());
+    CHECK(wizard->current_step() == 1);
+    CHECK(wizard->error().empty());
+    CHECK(wizard->back());
+    CHECK(wizard->next());
+    CHECK(wizard->next());
+    CHECK_FALSE(wizard->next());
+    CHECK(wizard->finished());
+    CHECK(done == 1);
+    wizard->restart();
+    CHECK(wizard->current_step() == 0);
+    CHECK_FALSE(wizard->finished());
+    CHECK(seen == std::vector<int>{0, 1, 0, 1, 0});
 }
 } // namespace
