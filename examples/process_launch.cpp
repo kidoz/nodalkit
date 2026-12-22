@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <nk/layout/box_layout.h>
 #include <nk/platform/application.h>
@@ -25,6 +26,7 @@
 #include <nk/widgets/label.h>
 #include <nk/widgets/status_bar.h>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -41,11 +43,13 @@ extern char** environ;
 
 // --- Minimal, app-owned child-process wrapper -------------------------------
 
+using NativeArgs = std::vector<std::filesystem::path::string_type>;
+
 class ChildProcess {
 public:
     /// Launch @p argv[0] with the given arguments. Returns true on success;
     /// on failure, error() explains why.
-    bool start(const std::vector<std::string>& argv);
+    bool start(const NativeArgs& argv);
 
     /// Non-blocking check. Returns true once the child has exited, writing its
     /// code to @p exit_code. Returns false while it is still running.
@@ -74,53 +78,50 @@ private:
 #if defined(_WIN32)
 
 namespace {
-std::wstring utf8_to_wide(const std::string& utf8) {
-    if (utf8.empty()) {
-        return {};
-    }
-    const int len =
-        MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
-    std::wstring wide(static_cast<std::size_t>(len), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), wide.data(), len);
-    return wide;
-}
-
-// Build a single command line, quoting arguments that contain spaces. Real code
-// should follow the full CommandLineToArgvW quoting rules; this suffices for the
-// example's fixed arguments.
-std::wstring build_command_line(const std::vector<std::string>& argv) {
+// Quote each argument for the Windows C runtime, including empty arguments,
+// embedded quotes and trailing backslashes.
+std::wstring build_command_line(const NativeArgs& argv) {
     std::wstring command;
-    for (std::size_t i = 0; i < argv.size(); ++i) {
-        if (i != 0) {
+    for (const auto& arg : argv) {
+        if (!command.empty()) {
             command += L' ';
         }
-        const std::wstring arg = utf8_to_wide(argv[i]);
-        if (arg.find(L' ') != std::wstring::npos) {
-            command += L'"';
-            command += arg;
-            command += L'"';
-        } else {
-            command += arg;
+        command += L'"';
+        std::size_t slashes = 0;
+        for (const wchar_t ch : arg) {
+            if (ch == L'\\') {
+                ++slashes;
+                continue;
+            }
+            command.append(ch == L'"' ? 2 * slashes + 1 : slashes, L'\\');
+            command += ch;
+            slashes = 0;
         }
+        command.append(2 * slashes, L'\\');
+        command += L'"';
     }
     return command;
 }
 } // namespace
 
-bool ChildProcess::start(const std::vector<std::string>& argv) {
-    if (argv.empty()) {
-        error_ = "empty argv";
+bool ChildProcess::start(const NativeArgs& argv) {
+    if (argv.empty() || !std::filesystem::path(argv.front()).is_absolute()) {
+        error_ = "expected an absolute executable path";
         return false;
     }
-
-    std::wstring command_line = build_command_line(argv);
-    command_line.push_back(L'\0'); // CreateProcessW may modify the buffer.
+    for (const auto& arg : argv) {
+        if (arg.find(L'\0') != std::wstring::npos) {
+            error_ = "invalid argument";
+            return false;
+        }
+    }
+    auto command_line = build_command_line(argv);
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION info{};
 
-    const BOOL ok = CreateProcessW(nullptr,
+    const BOOL ok = CreateProcessW(argv.front().c_str(),
                                    command_line.data(),
                                    nullptr,
                                    nullptr,
@@ -173,7 +174,7 @@ void ChildProcess::close_handles() {
 
 #else // POSIX
 
-bool ChildProcess::start(const std::vector<std::string>& argv) {
+bool ChildProcess::start(const NativeArgs& argv) {
     if (argv.empty()) {
         error_ = "empty argv";
         return false;
@@ -187,9 +188,9 @@ bool ChildProcess::start(const std::vector<std::string>& argv) {
     raw.push_back(nullptr);
 
     pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, raw[0], nullptr, nullptr, raw.data(), environ);
+    const int rc = posix_spawn(&pid, raw[0], nullptr, nullptr, raw.data(), environ);
     if (rc != 0) {
-        error_ = "posix_spawnp failed (errno " + std::to_string(rc) + ")";
+        error_ = "posix_spawn failed (errno " + std::to_string(rc) + ")";
         return false;
     }
     pid_ = static_cast<unsigned long long>(pid);
@@ -251,11 +252,19 @@ private:
 };
 
 // A short-lived child that stands in for launching an emulator run.
-std::vector<std::string> sample_command() {
+NativeArgs sample_command() {
 #if defined(_WIN32)
-    return {"cmd.exe", "/c", "ping -n 3 127.0.0.1 >nul"};
+    // Use this executable as a short-lived helper. Its location is independent
+    // of the current working directory, PATH and shell settings.
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length >= path.size()) {
+        return {};
+    }
+    path.resize(length);
+    return {path, L"--sample-child"};
 #else
-    return {"/bin/sh", "-c", "sleep 2"};
+    return {"/bin/sleep", "2"};
 #endif
 }
 
@@ -342,6 +351,23 @@ void start_run(nk::Application& app,
 }
 
 int main(int argc, char** argv) {
+#if defined(_WIN32)
+    if (argc == 2 && std::string_view(argv[1]) == "--sample-child") {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        return 0;
+    }
+#endif
+    if (argc == 2 && std::string_view(argv[1]) == "--headless") {
+        ChildProcess process;
+        if (!process.start(sample_command())) {
+            return 1;
+        }
+        int code = -1;
+        while (!process.try_wait(code)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return code;
+    }
     nk::Application app(argc, argv);
 
     nk::Window window({

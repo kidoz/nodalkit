@@ -32,11 +32,17 @@ can copy and adapt it. It exposes what an emulator frontend needs:
 
 | Need                     | Windows                       | POSIX                          |
 | ------------------------ | ----------------------------- | ------------------------------ |
-| Start                    | `CreateProcessW`              | `posix_spawnp`                 |
+| Start                    | `CreateProcessW`              | `posix_spawn`                 |
 | Poll for exit (non-block)| `WaitForSingleObject(h, 0)`   | `waitpid(pid, …, WNOHANG)`     |
 | Exit code                | `GetExitCodeProcess`          | `WEXITSTATUS(status)`          |
 | Process id               | `PROCESS_INFORMATION.dwProcessId` | the `pid_t` from spawn     |
 | Cancel / terminate       | `TerminateProcess`            | `kill(pid, SIGTERM)`           |
+
+Pass a trusted absolute executable path and separate arguments to the helper.
+On Windows the example uses its own path from `GetModuleFileNameW` and passes it
+directly to `CreateProcessW`. On POSIX it runs `/bin/sleep` directly. Neither
+path requires a command shell. Run `process_launch --headless` to check child
+startup and exit without opening a window.
 
 ## Capture stdout and stderr
 

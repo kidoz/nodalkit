@@ -32,6 +32,8 @@ test_signal = executable('test_signal',
 )
 test('signal', test_signal)
 
+test('process_launch', process_launch, args : ['--headless'])
+
 test_actions = executable('test_actions', 'actions_test.cpp', dependencies : [nk_dep, catch2_test_dep])
 test('actions', test_actions)
 
