@@ -12,6 +12,7 @@
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/spin_button.h>
@@ -164,5 +165,19 @@ TEST_CASE("Wrapping honors margins padding and reserved hidden children") {
     a->set_retain_size_when_hidden(true);
     row->allocate({0, 0, width - 1, 150});
     CHECK(b->allocation().y > 3);
+}
+
+TEST_CASE("Filter chips allow independent choices and share toggle semantics") {
+    auto chips = WrapBox::create();
+    auto first = FilterChip::create("Ready");
+    auto second = FilterChip::create("Preview");
+    chips->append(first);
+    chips->append(second);
+    REQUIRE(first->handle_key_event(key(KeyCode::Space)));
+    REQUIRE(second->ensure_accessible().perform_action(AccessibleAction::Toggle));
+    CHECK(first->is_checked());
+    CHECK(second->is_checked());
+    first->set_checked(false);
+    CHECK(second->is_checked());
 }
 } // namespace

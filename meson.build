@@ -58,6 +58,7 @@ nk_sources = files(
     'src/layout/stack_layout.cpp',
     'src/layout/wrap_layout.cpp',
     'src/widgets/form_field.cpp',
+    'src/widgets/filter_chip.cpp',
     'src/controllers/event_controller.cpp',
     'src/actions/action.cpp',
     'src/render/render_node.cpp',
