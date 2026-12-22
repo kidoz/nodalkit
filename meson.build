@@ -57,6 +57,7 @@ nk_sources = files(
     'src/layout/grid_layout.cpp',
     'src/layout/stack_layout.cpp',
     'src/layout/wrap_layout.cpp',
+    'src/widgets/auto_complete_box.cpp',
     'src/widgets/form_field.cpp',
     'src/widgets/range_slider.cpp',
     'src/widgets/color_picker.cpp',
