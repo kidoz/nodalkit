@@ -56,6 +56,7 @@ nk_sources = files(
     'src/layout/breakpoint.cpp',
     'src/layout/grid_layout.cpp',
     'src/layout/stack_layout.cpp',
+    'src/layout/wrap_layout.cpp',
     'src/widgets/form_field.cpp',
     'src/controllers/event_controller.cpp',
     'src/actions/action.cpp',

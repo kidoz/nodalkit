@@ -1,5 +1,6 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <nk/layout/wrap_layout.h>
 #include <nk/model/abstract_list_model.h>
 #include <nk/model/selection_model.h>
 #include <nk/platform/events.h>
@@ -141,5 +142,27 @@ TEST_CASE("Validation allows incomplete text then associates and clears the erro
     CHECK(field->error().empty());
     CHECK(field->editor().ensure_accessible().relations().empty());
     CHECK(field->validate());
+}
+
+TEST_CASE("Wrapping honors margins padding and reserved hidden children") {
+    auto row = WrapBox::create(6, 5);
+    row->set_padding(Insets::uniform(3));
+    auto a = Label::create("One");
+    auto b = Label::create("Another");
+    a->set_margin(Insets::uniform(2));
+    row->append(a);
+    row->append(b);
+    float width = row->measure({}).natural_width;
+    row->allocate({0, 0, width, 150});
+    CHECK(b->allocation().y == 3);
+    row->allocate({0, 0, width - 1, 150});
+    CHECK(b->allocation().y == a->allocation().bottom() + 7);
+    CHECK(row->height_for_width(width - 1) == b->allocation().bottom() + 3);
+    a->set_visible(false);
+    row->allocate({0, 0, width - 1, 150});
+    CHECK(b->allocation().x == 3);
+    a->set_retain_size_when_hidden(true);
+    row->allocate({0, 0, width - 1, 150});
+    CHECK(b->allocation().y > 3);
 }
 } // namespace
