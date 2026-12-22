@@ -96,6 +96,9 @@ std::vector<std::string> split_list(std::string_view raw) {
     if (raw.empty()) {
         return out;
     }
+    if (raw == "%") {
+        return {""};
+    }
     std::size_t start = 0;
     while (true) {
         const std::size_t comma = raw.find(',', start);
@@ -111,6 +114,11 @@ std::vector<std::string> split_list(std::string_view raw) {
 }
 
 std::string join_list(const std::vector<std::string>& values) {
+    // A literal percent is always escaped to %25, so a lone percent is
+    // unambiguous. Preserve the legacy empty encoding for an empty list.
+    if (values.size() == 1 && values.front().empty()) {
+        return "%";
+    }
     std::string out;
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (i != 0) {

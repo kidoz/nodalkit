@@ -310,3 +310,19 @@ TEST_CASE("Settings reject oversized encodings without replacing the last readab
     REQUIRE(settings.load());
     CHECK(settings.get_string("k") == exact);
 }
+
+TEST_CASE("Empty string list elements remain distinct on disk", "[settings]") {
+    TempSettingsFile temp("singleton");
+    nk::Settings settings(temp.path);
+    settings.set_string_list("empty", {});
+    settings.set_string_list("one", {""});
+    settings.set_string_list("many", {"", ""});
+    settings.set_string_list("percent", {"%"});
+    REQUIRE(settings.save());
+    nk::Settings loaded(temp.path);
+    REQUIRE(loaded.load());
+    CHECK(loaded.get_string_list("empty").empty());
+    CHECK(loaded.get_string_list("one") == std::vector<std::string>{""});
+    CHECK(loaded.get_string_list("many") == std::vector<std::string>{"", ""});
+    CHECK(loaded.get_string_list("percent") == std::vector<std::string>{"%"});
+}
