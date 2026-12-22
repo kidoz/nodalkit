@@ -135,6 +135,13 @@ constexpr const char* IntrospectionXml = R"xml(
       <arg direction="in" name="end_offset" type="i"/>
       <arg direction="out" type="s"/>
     </method>
+    <method name="GetAttributeRun">
+      <arg direction="in" name="offset" type="i"/>
+      <arg direction="in" name="include_defaults" type="b"/>
+      <arg direction="out" type="a{ss}"/>
+      <arg direction="out" name="start_offset" type="i"/>
+      <arg direction="out" name="end_offset" type="i"/>
+    </method>
     <method name="GetCharacterAtOffset">
       <arg direction="in" name="offset" type="i"/>
       <arg direction="out" type="i"/>
@@ -821,6 +828,14 @@ void AtspiDbusServer::handle_method(GDBusConnection* connection,
             gint32 end = -1;
             g_variant_get(parameters, "(ii)", &start, &end);
             reply(g_variant_new("(@s)", utf8_string(atspi_text_slice(text, start, end))));
+            return;
+        }
+        if (method == "GetAttributeRun") {
+            // The snapshot exposes plain text. Orca walks the runs to find language
+            // changes and expects a dictionary even when no attributes are set.
+            GVariantBuilder attributes;
+            g_variant_builder_init(&attributes, G_VARIANT_TYPE("a{ss}"));
+            reply(g_variant_new("(a{ss}ii)", &attributes, 0, atspi_character_count(text)));
             return;
         }
         if (method == "GetCharacterAtOffset") {

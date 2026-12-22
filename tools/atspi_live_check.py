@@ -125,6 +125,10 @@ def main():
     check(Atspi.Text.get_text(entry, 0, -1) == "Battle City", "the entry text is readable")
     check(Atspi.Text.get_character_count(entry) == len("Battle City"),
           "the entry reports its character count")
+    for defaults in (False, True):
+        attributes, start, end = Atspi.Text.get_attribute_run(entry, 1, defaults)
+        check(isinstance(attributes, dict) and (start, end) == (0, len("Battle City")),
+              f"the entry exposes a plain text attribute run (defaults={defaults})")
     check(entry.get_state_set().contains(Atspi.StateType.EDITABLE), "the entry is editable")
 
     events = []
