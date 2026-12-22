@@ -8,6 +8,9 @@ on the Linux showcase and under **Desktop controls** below the main content on
 Windows and macOS. Select **Workspace** to try the inspector and edit a document.
 The example keeps changes in memory.
 
+See [Editors, charts and project workspaces](professional-controls.md) for
+multiline editors, tree tables, multiple docks and shared undo commands.
+
 ## Workspace
 
 ### Search suggestions

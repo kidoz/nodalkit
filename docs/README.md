@@ -37,6 +37,7 @@ Task-oriented steps for developers who already know the basics.
 Information-oriented descriptions of what the toolkit provides.
 
 - [Desktop controls and keyboard behavior](reference/desktop-controls.md)
+- [Editors, charts and project workspaces](reference/professional-controls.md)
 - [Platform support](reference/platform-support.md)
 - [Windows support matrix](reference/windows-support-matrix.md)
 - [Native handle contract](reference/native-handles.md)
