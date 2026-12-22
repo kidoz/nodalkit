@@ -23,6 +23,7 @@ enum class StateFlags : uint32_t {
     /// the focus ring for this state only; pointer or programmatic focus sets
     /// Focused without FocusVisible, matching platform focus-ring conventions.
     FocusVisible = 1u << 7,
+    Mixed = 1u << 8, ///< Partially checked group.
 };
 
 constexpr StateFlags operator|(StateFlags a, StateFlags b) {

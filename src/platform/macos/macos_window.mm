@@ -1571,6 +1571,9 @@ static std::optional<double> accessibility_number(const std::string& text) {
     case Role::CheckBox:
     case Role::RadioButton:
     case Role::ToggleButton:
+        if (accessibility_has_state(*info, nk::StateFlags::Mixed)) {
+            return @(NSControlStateValueMixed);
+        }
         return @(accessibility_has_state(*info, nk::StateFlags::Checked) ? 1 : 0);
     case Role::Tab:
         return @(accessibility_has_state(*info, nk::StateFlags::Selected) ||

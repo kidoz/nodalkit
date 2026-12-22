@@ -22,7 +22,8 @@ FontDescriptor check_box_font() {
 struct CheckBox::Impl {
     std::string label;
     Signal<bool> toggled;
-    bool checked = false;
+    CheckState state = CheckState::Unchecked;
+    Signal<CheckState> changed;
 };
 
 std::shared_ptr<CheckBox> CheckBox::create(std::string label) {
@@ -37,7 +38,10 @@ CheckBox::CheckBox(std::string label) : impl_(std::make_unique<Impl>()) {
     accessible.set_role(AccessibleRole::CheckBox);
     accessible.set_name(impl_->label);
     accessible.add_action(AccessibleAction::Toggle, [this]() {
-        set_checked(!impl_->checked);
+        if (!is_sensitive()) {
+            return false;
+        }
+        set_checked(!is_checked());
         return true;
     });
 }
@@ -58,17 +62,38 @@ void CheckBox::set_label(std::string label) {
 }
 
 bool CheckBox::is_checked() const {
-    return impl_->checked;
+    return check_state() == CheckState::Checked;
+}
+
+CheckState CheckBox::check_state() const {
+    return impl_->state;
 }
 
 void CheckBox::set_checked(bool checked) {
-    if (impl_->checked != checked) {
-        impl_->checked = checked;
-        set_state_flag(StateFlags::Checked, checked);
-        ensure_accessible().set_value(checked ? "true" : "false");
-        impl_->toggled.emit(checked);
-        queue_redraw();
+    set_check_state(checked ? CheckState::Checked : CheckState::Unchecked);
+}
+
+void CheckBox::set_check_state(CheckState state) {
+    if (impl_->state == state) {
+        return;
     }
+    const auto alive = weak_from_this().lock();
+    const bool before = is_checked();
+    impl_->state = state;
+    set_state_flag(StateFlags::Checked, is_checked());
+    set_state_flag(StateFlags::Mixed, state == CheckState::Mixed);
+    ensure_accessible().set_value(state == CheckState::Mixed ? "mixed"
+                                  : is_checked()             ? "true"
+                                                             : "false");
+    queue_redraw();
+    impl_->changed.emit(state);
+    if (impl_->state == state && before != is_checked()) {
+        impl_->toggled.emit(is_checked());
+    }
+}
+
+Signal<CheckState>& CheckBox::on_check_state_changed() {
+    return impl_->changed;
 }
 
 Signal<bool>& CheckBox::on_toggled() {
@@ -95,7 +120,7 @@ bool CheckBox::handle_mouse_event(const MouseEvent& event) {
         return allocation().contains({event.x, event.y});
     case MouseEvent::Type::Release:
         if (allocation().contains({event.x, event.y})) {
-            set_checked(!impl_->checked);
+            set_checked(!is_checked());
             return true;
         }
         return false;
@@ -118,7 +143,7 @@ bool CheckBox::handle_key_event(const KeyEvent& event) {
     }
 
     if (event.key == KeyCode::Space || event.key == KeyCode::Return) {
-        set_checked(!impl_->checked);
+        set_checked(!is_checked());
         return true;
     }
 
@@ -147,7 +172,7 @@ void CheckBox::snapshot(SnapshotContext& ctx) const {
     }
 
     // Draw the check box frame.
-    const auto box_bg = impl_->checked
+    const auto box_bg = impl_->state != CheckState::Unchecked
                             ? theme_color("checked-background", Color{0.2F, 0.45F, 0.85F, 1.0F})
                             : theme_color("background", Color{1.0F, 1.0F, 1.0F, 1.0F});
     ctx.add_rounded_rect(box_rect, box_bg, corner_radius);
@@ -157,7 +182,11 @@ void CheckBox::snapshot(SnapshotContext& ctx) const {
                    corner_radius);
 
     // Draw check mark when checked (two strokes forming a checkmark shape).
-    if (impl_->checked) {
+    if (impl_->state == CheckState::Mixed) {
+        ctx.add_color_rect(
+            {box_rect.x + box_size * .2F, box_rect.y + box_size * .5F - 1, box_size * .6F, 2},
+            theme_color("check-color", Color{1, 1, 1, 1}));
+    } else if (is_checked()) {
         const auto check_color = theme_color("check-color", Color{1.0F, 1.0F, 1.0F, 1.0F});
         // Short leg of check: from lower-left area toward center-bottom.
         const float cx = box_rect.x + box_size * 0.5F;

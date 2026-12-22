@@ -70,6 +70,7 @@ enum class AtspiStateValue : std::uint32_t {
     Showing = 25,
     SingleLine = 26,
     Visible = 30,
+    Indeterminate = 32,
     Checkable = 41,
 };
 

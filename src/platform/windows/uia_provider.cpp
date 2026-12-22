@@ -142,6 +142,13 @@ SAFEARRAY* rect_safearray(const UiaRect& rect) {
     return info.type_name == type || info.type_name.ends_with("::" + std::string(type));
 }
 
+ToggleState toggle_state(StateFlags state) {
+    if (has_flag(state, StateFlags::Mixed)) {
+        return ToggleState_Indeterminate;
+    }
+    return has_flag(state, StateFlags::Checked) ? ToggleState_On : ToggleState_Off;
+}
+
 class UiaFragment;
 
 /// Liveness token shared by the bridge, the fragments, and the pattern
@@ -155,7 +162,7 @@ using UiaLiveness = std::shared_ptr<std::atomic<bool>>;
 struct UiaReportedState {
     std::string name;
     std::string value;
-    bool checked = false;
+    ToggleState checked = ToggleState_Off;
     bool selected = false;
     bool enabled = true;
     bool has_numeric_range = false;
@@ -319,8 +326,7 @@ public:
         if (!state_.live() || !info.has_value()) {
             return UIA_E_ELEMENTNOTAVAILABLE;
         }
-        const bool checked = (info->state & StateFlags::Checked) != StateFlags::None;
-        *out = checked ? ToggleState_On : ToggleState_Off;
+        *out = toggle_state(info->state);
         return S_OK;
     }
 
@@ -2389,7 +2395,7 @@ void Win32UiaBridge::synchronize() {
         UiaReportedState next{
             .name = info->name,
             .value = info->value,
-            .checked = (info->state & StateFlags::Checked) != StateFlags::None,
+            .checked = toggle_state(info->state),
             .selected = (info->state & StateFlags::Selected) != StateFlags::None,
             .enabled = info->enabled,
             .has_numeric_range = info->numeric_range.has_value(),
@@ -2422,8 +2428,12 @@ void Win32UiaBridge::synchronize() {
                 }
             }
             if (previous.checked != next.checked) {
-                raise_bool_property(
-                    provider, UIA_ToggleToggleStatePropertyId, previous.checked, next.checked);
+                VARIANT before{}, after{};
+                before.vt = after.vt = VT_I4;
+                before.lVal = previous.checked;
+                after.lVal = next.checked;
+                UiaRaiseAutomationPropertyChangedEvent(
+                    provider, UIA_ToggleToggleStatePropertyId, before, after);
             }
             if (previous.selected != next.selected) {
                 raise_bool_property(provider,

@@ -11,7 +11,9 @@
 
 namespace nk {
 
-/// A check box that toggles between checked and unchecked states.
+enum class CheckState { Unchecked, Checked, Mixed };
+
+/// A mixed group becomes checked on its next activation.
 class CheckBox : public Widget {
 public:
     [[nodiscard]] static std::shared_ptr<CheckBox> create(std::string label = {});
@@ -23,7 +25,11 @@ public:
     [[nodiscard]] bool is_checked() const;
     void set_checked(bool checked);
 
-    /// Emitted when the checked state changes.
+    [[nodiscard]] CheckState check_state() const;
+    void set_check_state(CheckState state);
+    Signal<CheckState>& on_check_state_changed();
+
+    /// Emitted when is_checked() changes. Mixed reports false.
     Signal<bool>& on_toggled();
 
     // --- Widget overrides ---

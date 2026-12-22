@@ -347,6 +347,10 @@ TEST_CASE("AT-SPI nodes carry wire roles, state sets, and automation ids",
     CHECK(has_atspi_state(nodes[2].states, AtspiStateValue::Focused));
     // Bit 41 lives in the second word of the set.
     CHECK(nodes[1].states[1] == 1U << 9U);
+    mute->set_check_state(nk::CheckState::Mixed);
+    nodes = nk::detail::build_atspi_tree_nodes(tree, "/root", "window0", "Roles", {0, 0, 320, 240});
+    CHECK(has_atspi_state(nodes[1].states, AtspiStateValue::Indeterminate));
+    CHECK_FALSE(has_atspi_state(nodes[1].states, AtspiStateValue::Checked));
 }
 
 TEST_CASE("AT-SPI event diff reports focus, state, children, names, and windows",

@@ -64,4 +64,24 @@ TEST_CASE("Searchable choices use committed input and map duplicate display rows
     CHECK_FALSE(host.current_text_input_state());
     CHECK(combo->selected_index() == -1);
 }
+
+TEST_CASE("Mixed checkbox exposes partial state and promotes it to checked") {
+    auto box = CheckBox::create("All");
+    int changes = 0, toggles = 0;
+    auto a = box->on_check_state_changed().connect([&](CheckState) { ++changes; });
+    auto b = box->on_toggled().connect([&](bool) { ++toggles; });
+    (void)a;
+    (void)b;
+    box->set_check_state(CheckState::Mixed);
+    box->set_check_state(CheckState::Mixed);
+    CHECK(has_flag(box->state_flags(), StateFlags::Mixed));
+    CHECK(box->ensure_accessible().value() == "mixed");
+    REQUIRE(box->handle_key_event(key(KeyCode::Space)));
+    CHECK(box->is_checked());
+    CHECK_FALSE(has_flag(box->state_flags(), StateFlags::Mixed));
+    REQUIRE(box->ensure_accessible().perform_action(AccessibleAction::Toggle));
+    CHECK_FALSE(box->is_checked());
+    CHECK(changes == 3);
+    CHECK(toggles == 2);
+}
 } // namespace

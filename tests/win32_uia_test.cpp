@@ -290,6 +290,11 @@ TEST_CASE("Win32 UIA patterns drive toolkit actions", "[windows][uia]") {
     require_ok(toggle->Toggle());
     require_ok(toggle->get_CurrentToggleState(&state));
     CHECK(state == ToggleState_On);
+    check->set_check_state(nk::CheckState::Mixed);
+    require_ok(toggle->get_CurrentToggleState(&state));
+    CHECK(state == ToggleState_Indeterminate);
+    require_ok(toggle->Toggle());
+    CHECK(check->is_checked());
 }
 
 TEST_CASE("Win32 UIA geometry and automation ids match the model", "[windows][uia]") {

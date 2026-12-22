@@ -153,6 +153,9 @@ AtspiStateSet atspi_states(const AccessibleNodeInfo& info, AtspiRoleValue role) 
             break;
         }
         add_atspi_state(set, AtspiStateValue::Checkable);
+        if (has(StateFlags::Mixed)) {
+            add_atspi_state(set, AtspiStateValue::Indeterminate);
+        }
         if (has(StateFlags::Checked)) {
             add_atspi_state(set, AtspiStateValue::Checked);
         }
@@ -292,6 +295,7 @@ struct TrackedState {
 constexpr TrackedState tracked_states[] = {
     {AtspiStateValue::Focused, "focused"},
     {AtspiStateValue::Checked, "checked"},
+    {AtspiStateValue::Indeterminate, "indeterminate"},
     {AtspiStateValue::Selected, "selected"},
     {AtspiStateValue::Expanded, "expanded"},
     {AtspiStateValue::Enabled, "enabled"},
