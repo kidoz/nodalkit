@@ -21,12 +21,18 @@ FontDescriptor spin_button_font() {
     };
 }
 
-std::string format_value(double value, int precision) {
+std::string format_value(double value, int precision, int digits = 1) {
     std::ostringstream oss;
     oss.imbue(std::locale::classic());
     oss.precision(precision);
     oss << std::fixed << value;
-    return oss.str();
+    auto text = oss.str();
+    const auto first = static_cast<std::size_t>(text.starts_with('-'));
+    const auto count = std::min(text.find('.'), text.size()) - first;
+    if (count < static_cast<std::size_t>(digits)) {
+        text.insert(first, static_cast<std::size_t>(digits) - count, '0');
+    }
+    return text;
 }
 
 std::optional<double> parse_value(std::string_view text, int precision) {
@@ -53,6 +59,7 @@ struct SpinButton::Impl {
     double max_val = 100.0;
     double step = 1.0;
     int precision = 0;
+    int minimum_digits = 1;
     Signal<double> value_changed;
     ScopedConnection edited;
     double initial_value = 0.0;
@@ -118,7 +125,7 @@ void SpinButton::set_value(double val) {
     impl_->value = val;
     impl_->initial_value = val;
     impl_->formatting = true;
-    set_text(format_value(val, impl_->precision));
+    set_text(format_value(val, impl_->precision, impl_->minimum_digits));
     impl_->formatting = false;
     if (changed) {
         impl_->value_changed.emit(val);
@@ -165,14 +172,24 @@ void SpinButton::set_precision(int digits) {
     queue_redraw();
 }
 
+void SpinButton::set_minimum_digits(int digits) {
+    impl_->minimum_digits = std::clamp(digits, 1, 16);
+    set_value(value());
+    queue_layout();
+}
+
 Signal<double>& SpinButton::on_value_changed() {
     return impl_->value_changed;
 }
 
 SizeRequest SpinButton::measure(const Constraints& /*constraints*/) const {
     const float digits =
-        std::max(measure_text(format_value(minimum(), precision()), spin_button_font()).width,
-                 measure_text(format_value(maximum(), precision()), spin_button_font()).width);
+        std::max(measure_text(format_value(minimum(), precision(), impl_->minimum_digits),
+                              spin_button_font())
+                     .width,
+                 measure_text(format_value(maximum(), precision(), impl_->minimum_digits),
+                              spin_button_font())
+                     .width);
     const float w = std::max(theme_number("min-width", 120.0F),
                              2 * theme_number("button-width", 28.0F) + digits + 16.0F);
     const float h = theme_number("min-height", 36.0F);

@@ -30,6 +30,8 @@ public:
     /// Number of decimal places to display.
     [[nodiscard]] int precision() const;
     void set_precision(int digits);
+    /// Pad the integer part with leading zeroes, for example clock minutes (1..16 digits).
+    void set_minimum_digits(int digits);
 
     Signal<double>& on_value_changed();
 

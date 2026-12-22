@@ -20,6 +20,7 @@
 #include <nk/widgets/shortcut_recorder.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
+#include <nk/widgets/time_picker.h>
 
 namespace {
 using namespace nk;
@@ -253,6 +254,29 @@ TEST_CASE("Date picker validates leap dates, applies edits and discards cancella
     CHECK(picker->label() == "2024-02-29");
     CHECK(picker->set_date(std::nullopt));
     CHECK_FALSE(picker->date());
+}
+
+TEST_CASE("Time picker handles noon, midnight and rejected inputs atomically") {
+    auto time = TimePicker::create(true);
+    int calls = 0;
+    (void)time->on_time_changed().connect([&](int, int) { ++calls; });
+    REQUIRE(time->set_time(12, 30));
+    REQUIRE(time->hour() == 12);
+    CHECK(time->minute() == 30);
+    REQUIRE(time->set_time(0, 0));
+    CHECK(time->hour() == 0);
+    CHECK(calls == 2);
+    REQUIRE_FALSE(time->set_time(24, 0));
+    REQUIRE_FALSE(time->set_time(23, 60));
+    CHECK(calls == 2);
+    auto& hour = dynamic_cast<SpinButton&>(*time->children()[0]);
+    CHECK(hour.value() == 12);
+    CHECK(dynamic_cast<SpinButton&>(*time->children()[2]).text() == "00");
+    hour.set_value(2);
+    CHECK(time->hour() == 2);
+    auto full = TimePicker::create();
+    REQUIRE(full->set_time(23, 59));
+    CHECK(full->hour() == 23);
 }
 
 TEST_CASE("Invalid picker drafts cannot dismiss through the default dialog action") {
