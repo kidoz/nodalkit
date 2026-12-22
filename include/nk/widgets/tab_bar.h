@@ -28,6 +28,9 @@ public:
     void insert_tab(std::size_t index, std::string label);
     void remove_tab(std::size_t index);
     void clear_tabs();
+    /// Move a tab without detaching its page. Drag between headers or use Ctrl+Shift+Left/Right.
+    void move_tab(std::size_t from, std::size_t to);
+    Signal<std::size_t, std::size_t>& on_tab_moved();
 
     [[nodiscard]] std::size_t tab_count() const;
     [[nodiscard]] std::string_view tab_label(std::size_t index) const;

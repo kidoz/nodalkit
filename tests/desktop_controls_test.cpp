@@ -357,4 +357,29 @@ TEST_CASE("Range endpoints adjust independently with keys, pointer and accessibi
     CHECK(range->lower() == 60);
     CHECK(range->upper() == 60);
 }
+
+TEST_CASE("Reordering document tabs retains pages, selected identity and editor focus") {
+    Window host({.title = "Tabs"});
+    auto bar = TabBar::create();
+    bar->append_tab("First");
+    bar->append_tab("Second");
+    bar->append_tab("Third");
+    auto page = TextField::create();
+    bar->set_tab_page(0, page);
+    host.set_child(bar);
+    bar->allocate({0, 0, 400, 200});
+    page->grab_focus();
+    bar->move_tab(0, 2);
+    REQUIRE(bar->selected_index() == 2);
+    CHECK(bar->tab_page(2) == page.get());
+    CHECK(host.current_text_input_state());
+    REQUIRE(bar->handle_key_event(key(KeyCode::Left, Modifiers::Ctrl | Modifiers::Shift)));
+    CHECK(bar->selected_index() == 1);
+    REQUIRE(
+        bar->handle_mouse_event({.type = MouseEvent::Type::Press, .x = 105, .y = 12, .button = 1}));
+    REQUIRE(bar->handle_mouse_event(
+        {.type = MouseEvent::Type::Release, .x = 24, .y = 12, .button = 1}));
+    CHECK(bar->tab_label(0) == "First");
+    CHECK(bar->selected_index() == 0);
+}
 } // namespace

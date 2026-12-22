@@ -79,6 +79,7 @@ struct TabBar::Impl {
     std::vector<int> overflow_map;
     std::shared_ptr<ContextMenu> overflow_menu;
     Signal<int> selection_changed;
+    Signal<std::size_t, std::size_t> moved;
     int selected_index = -1;
     int hovered_index = -1;
     int armed_index = -1;
@@ -106,6 +107,37 @@ TabBar::TabBar() : impl_(std::make_unique<Impl>()) {
 }
 
 TabBar::~TabBar() = default;
+
+Signal<std::size_t, std::size_t>& TabBar::on_tab_moved() {
+    return impl_->moved;
+}
+
+void TabBar::move_tab(std::size_t from, std::size_t to) {
+    if (from >= tab_count() || to >= tab_count() || from == to) {
+        return;
+    }
+    const auto alive = weak_from_this().lock();
+    impl_->overflow_menu->dismiss();
+    impl_->overflow_map.clear();
+    auto& tabs = impl_->tabs;
+    const auto previous = impl_->selected_index;
+    const auto selected = tabs[static_cast<std::size_t>(previous)].header;
+    auto moving = std::move(tabs[from]);
+    remove_child(*moving.header);
+    tabs.erase(tabs.begin() + static_cast<std::ptrdiff_t>(from));
+    insert_child(to, moving.header);
+    tabs.insert(tabs.begin() + static_cast<std::ptrdiff_t>(to), std::move(moving));
+    impl_->selected_index =
+        static_cast<int>(std::ranges::find(tabs, selected, &Tab::header) - tabs.begin());
+    impl_->armed_index = impl_->hovered_index = -1;
+    sync_pages();
+    queue_layout();
+    queue_redraw();
+    impl_->moved.emit(from, to);
+    if (previous != impl_->selected_index) {
+        impl_->selection_changed.emit(impl_->selected_index);
+    }
+}
 
 void TabBar::append_tab(std::string label) {
     insert_tab(impl_->tabs.size(), std::move(label));
@@ -459,6 +491,10 @@ bool TabBar::handle_mouse_event(const MouseEvent& event) {
             open_overflow();
             return true;
         }
+        if (armed >= 0 && item != nullptr && item->index != armed) {
+            move_tab(static_cast<std::size_t>(armed), static_cast<std::size_t>(item->index));
+            return true;
+        }
         if (armed >= 0 && item != nullptr && item->index == armed) {
             set_selected_index(armed);
             return true;
@@ -494,6 +530,13 @@ bool TabBar::handle_key_event(const KeyEvent& event) {
 
     const auto last_index = static_cast<int>(impl_->tabs.size()) - 1;
     const int current = impl_->selected_index >= 0 ? impl_->selected_index : 0;
+    if (event.modifiers == (Modifiers::Ctrl | Modifiers::Shift) &&
+        (event.key == KeyCode::Left || event.key == KeyCode::Right)) {
+        const auto next =
+            std::clamp(current + (event.key == KeyCode::Right ? 1 : -1), 0, last_index);
+        move_tab(static_cast<std::size_t>(current), static_cast<std::size_t>(next));
+        return true;
+    }
 
     switch (event.key) {
     case KeyCode::Left:
