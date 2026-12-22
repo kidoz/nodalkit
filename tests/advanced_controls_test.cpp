@@ -281,7 +281,7 @@ TEST_CASE("Gallery stacks a narrow inspector and preserves edits when moving it"
 
 using Pixel = std::array<uint8_t, 4>;
 
-auto render(Widget& widget, int scale) {
+auto render(Widget& widget, float scale) {
     SnapshotContext ctx;
     widget.snapshot(ctx);
     auto root = ctx.take_root();
@@ -290,14 +290,17 @@ auto render(Widget& widget, int scale) {
     renderer.render(*root);
     renderer.end_frame();
     std::vector<uint8_t> pixels(renderer.pixel_data(),
-                                renderer.pixel_data() + 160 * 128 * 4 * scale * scale);
+                                renderer.pixel_data() + static_cast<int>(160 * scale) *
+                                                            static_cast<int>(128 * scale) * 4);
     return [pixels = std::move(pixels), scale](int x, int y) {
-        const auto i = (y * 160 * scale + x) * scale * 4;
+        const auto i = (static_cast<int>(y * scale) * static_cast<int>(160 * scale) +
+                        static_cast<int>(x * scale)) *
+                       4;
         return Pixel{pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]};
     };
 }
 
-TEST_CASE("Narrow controls retain track and suggestion contrast at both pixel scales") {
+TEST_CASE("Narrow controls retain track and suggestion contrast at integer and fractional scales") {
     struct Restore {
         std::shared_ptr<Theme> previous = Theme::active();
 
@@ -318,7 +321,7 @@ TEST_CASE("Narrow controls retain track and suggestion contrast at both pixel sc
         auto slider = RangeSlider::create(0, 100);
         slider->set_values(35, 65);
         slider->allocate({4, 4, 152, 32});
-        for (int scale : {1, 2}) {
+        for (float scale : {1.0F, 1.25F, 1.5F, 1.75F, 2.0F}) {
             CAPTURE(dark, scale);
             auto track = render(*slider, scale);
             CHECK(track(80, 20) != track(25, 20));
