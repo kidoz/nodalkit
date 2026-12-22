@@ -336,3 +336,9 @@ test_advanced_controls = executable('test_advanced_controls',
     dependencies : [nk_dep, catch2_test_dep],
 )
 test('advanced_controls', test_advanced_controls)
+
+test_professional_controls = executable('test_professional_controls',
+    'professional_controls_test.cpp',
+    dependencies : [nk_dep, catch2_test_dep],
+)
+test('professional_controls', test_professional_controls)

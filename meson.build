@@ -86,6 +86,7 @@ nk_sources = files(
     'src/accessibility/atspi_bridge.cpp',
     'src/accessibility/atspi_tree_snapshot.cpp',
     'src/model/abstract_list_model.cpp',
+    'src/model/undo_stack.cpp',
     'src/model/abstract_table_model.cpp',
     'src/model/abstract_tree_model.cpp',
     'src/model/list_model_adapters.cpp',
