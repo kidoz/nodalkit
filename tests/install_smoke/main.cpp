@@ -22,6 +22,7 @@
 #include <nk/layout/box_layout.h>
 #include <nk/layout/grid_layout.h>
 #include <nk/layout/stack_layout.h>
+#include <nk/layout/wrap_layout.h>
 #include <nk/model/abstract_list_model.h>
 #include <nk/model/list_model_adapters.h>
 #include <nk/model/selection_model.h>
@@ -35,21 +36,29 @@
 #include <nk/widgets/box.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/canvas_widget.h>
+#include <nk/widgets/color_picker.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/command_palette.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
+#include <nk/widgets/file_picker.h>
+#include <nk/widgets/filter_chip.h>
+#include <nk/widgets/form_field.h>
 #include <nk/widgets/grid_view.h>
 #include <nk/widgets/image_view.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/list_view.h>
 #include <nk/widgets/menu_bar.h>
+#include <nk/widgets/range_slider.h>
 #include <nk/widgets/scroll_area.h>
 #include <nk/widgets/search_field.h>
 #include <nk/widgets/segmented_control.h>
+#include <nk/widgets/shortcut_recorder.h>
 #include <nk/widgets/status_bar.h>
 #include <nk/widgets/text_area.h>
 #include <nk/widgets/text_field.h>
+#include <nk/widgets/time_picker.h>
 #include <nk/widgets/tree_view.h>
 #include <string>
 #include <vector>
@@ -380,7 +389,24 @@ void check_widgets() {
     dialog->set_default_response(nk::DialogResponse::Cancel);
     check(!dialog->is_presented(), "Dialog starts unpresented");
 
+    auto wrap = nk::WrapBox::create();
+    auto filter = nk::FilterChip::create("Ready");
+    wrap->append(filter);
+    filter->set_check_state(nk::CheckState::Mixed);
+    check(filter->check_state() == nk::CheckState::Mixed, "FilterChip mixed state");
+    check(nk::ShortcutRecorder::create() != nullptr, "ShortcutRecorder");
+    check(nk::RangeSlider::create()->set_values(25, 75), "RangeSlider");
+    check(nk::FilePicker::create()->path().empty(), "FilePicker");
+    check(nk::DatePicker::create()->set_date(nk::Date{2028, 2, 29}), "DatePicker");
+    check(nk::ColorPicker::create() != nullptr, "ColorPicker");
+    check(nk::TimePicker::create()->set_time(23, 59), "TimePicker");
+    auto validated = nk::FormField::create(
+        "name", nk::TextField::create(), [](std::string_view) { return std::string{}; });
+    check(validated->validate(), "FormField");
     auto combo = nk::ComboBox::create();
+    combo->set_searchable(true);
+    check(combo->is_searchable(), "ComboBox searchable");
+    combo->set_searchable(false);
     check(combo != nullptr, "ComboBox::create");
     combo->set_items({"one", "two", "three"});
     check(combo->item_count() == 3, "ComboBox::set_items");
