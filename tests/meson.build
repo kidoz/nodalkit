@@ -324,3 +324,8 @@ if host_system == 'darwin'
     # Secure-input checks require exclusive ownership of native keyboard focus.
     test('macos_accessibility', test_macos_accessibility, is_parallel : false)
 endif
+
+test_desktop_controls = executable('test_desktop_controls', 'desktop_controls_test.cpp',
+    dependencies : [nk_dep, catch2_test_dep],
+)
+test('desktop_controls', test_desktop_controls)

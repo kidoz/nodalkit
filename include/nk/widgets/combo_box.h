@@ -21,6 +21,10 @@ public:
     /// Set the list of options.
     void set_items(std::vector<std::string> items);
 
+    /// Open with an inline search editor. Selection indices always refer to the original list.
+    void set_searchable(bool enabled);
+    [[nodiscard]] bool is_searchable() const;
+
     /// Number of items in the list.
     [[nodiscard]] std::size_t item_count() const;
 
@@ -52,6 +56,10 @@ protected:
     void snapshot(SnapshotContext& ctx) const override;
 
 private:
+    class Editor;
+    void start_search();
+    void filter_items(std::string_view query);
+    void close_popup(bool restore_focus);
     void sync_accessible_items();
     struct Impl;
     std::unique_ptr<Impl> impl_;

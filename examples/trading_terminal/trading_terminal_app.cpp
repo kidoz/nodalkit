@@ -195,6 +195,7 @@ private:
         top_bar->append(simulation);
 
         symbol_selector_ = nk::ComboBox::create();
+        symbol_selector_->set_searchable(true);
         symbol_selector_->ensure_accessible().set_name("Instrument");
         std::vector<std::string> symbols;
         for (const auto& instrument : model_->instruments()) {

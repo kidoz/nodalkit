@@ -7,6 +7,7 @@
 #include <nk/platform/key_codes.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/widgets/combo_box.h>
+#include <nk/widgets/search_field.h>
 #include <stdexcept>
 #include <utility>
 
@@ -103,7 +104,71 @@ Rect field_damage_rect(const ComboBox& combo_box) {
 
 } // namespace
 
+// The focused editor receives text and IME events. Popup rows still use the
+// combo's pointer capture and highlight, even outside the editor's bounds.
+class ComboBox::Editor final : public SearchField {
+public:
+    Editor() : SearchField("Search") {}
+
+    bool hit_test(Point point) const override { return parent() && parent()->hit_test(point); }
+
+    bool handle_mouse_event(const MouseEvent& event) override {
+        if (event.type == MouseEvent::Type::Press) {
+            editing_ = allocation().contains({event.x, event.y});
+        }
+        if (!editing_ && !allocation().contains({event.x, event.y})) {
+            return false;
+        }
+        if (event.type == MouseEvent::Type::Release) {
+            editing_ = false;
+        }
+        return SearchField::handle_mouse_event(event);
+    }
+
+    bool handle_key_event(const KeyEvent& event) override {
+        if (event.type == KeyEvent::Type::Press && has_preedit() &&
+            (event.key == KeyCode::Return || event.key == KeyCode::Up ||
+             event.key == KeyCode::Down)) {
+            return true;
+        }
+        if (event.type == KeyEvent::Type::Press && !has_preedit() &&
+            (event.key == KeyCode::Escape || event.key == KeyCode::Return ||
+             event.key == KeyCode::Down || event.key == KeyCode::Up)) {
+            return parent() && parent()->handle_key_event(event);
+        }
+        return SearchField::handle_key_event(event);
+    }
+
+    void on_focus_changed(bool focused) override {
+        SearchField::on_focus_changed(focused);
+        if (!focused && parent()) {
+            static_cast<ComboBox*>(parent())->close_popup(false);
+        }
+    }
+
+private:
+    bool editing_ = false;
+};
+
 struct ComboBox::Impl {
+    std::shared_ptr<Editor> editor;
+    ScopedConnection changed;
+    std::vector<int> matches;
+
+    bool filtering() const { return editor && popup_open; }
+
+    std::size_t count() const { return filtering() ? matches.size() : items.size(); }
+
+    int source(int row) const {
+        if (row < 0 || static_cast<std::size_t>(row) >= count()) {
+            return -1;
+        }
+        return filtering() ? matches[row] : row;
+    }
+
+    std::size_t popup_rows() const {
+        return filtering() ? std::max<std::size_t>(1, count()) : count();
+    }
     std::vector<std::string> items;
     std::vector<std::shared_ptr<detail::AccessibleItem>> accessible_items;
     int selected_index = -1;
@@ -137,7 +202,92 @@ ComboBox::ComboBox() : impl_(std::make_unique<Impl>()) {
 
 ComboBox::~ComboBox() = default;
 
+bool ComboBox::is_searchable() const {
+    return impl_->editor != nullptr;
+}
+
+void ComboBox::set_searchable(bool enabled) {
+    if (enabled == is_searchable()) {
+        return;
+    }
+    close_popup(true);
+    if (!enabled) {
+        impl_->changed = {};
+        remove_child(*impl_->editor);
+        impl_->editor.reset();
+        return;
+    }
+    auto editor = std::make_shared<Editor>();
+    editor->set_visible(false);
+    append_child(editor);
+    impl_->editor = editor;
+    impl_->changed =
+        ScopedConnection(editor->on_text_changed().connect([this](std::string_view query) {
+            if (impl_->filtering()) {
+                filter_items(query);
+            }
+        }));
+}
+
+void ComboBox::start_search() {
+    if (!impl_->editor) {
+        return;
+    }
+    auto& field = *impl_->editor;
+    field.set_text({});
+    filter_items({});
+    field.set_visible(true);
+    field.allocate(allocation());
+    field.grab_focus();
+}
+
+void ComboBox::filter_items(std::string_view query) {
+    preserve_damage_regions_for_next_redraw();
+    impl_->matches.clear();
+    auto fold = [](unsigned char ch) { return ch >= 'A' && ch <= 'Z' ? ch + 32 : int(ch); };
+    for (std::size_t i = 0; i < impl_->items.size(); ++i) {
+        const auto& item = impl_->items[i];
+        if (query.empty() ||
+            std::search(
+                item.begin(), item.end(), query.begin(), query.end(), [fold](char a, char b) {
+                    return fold(a) == fold(b);
+                }) != item.end()) {
+            impl_->matches.push_back(static_cast<int>(i));
+        }
+    }
+    impl_->armed_index = -1;
+    impl_->highlighted_index = impl_->matches.empty() ? -1
+                               : query.empty()        ? std::max(0, impl_->selected_index)
+                                                      : 0;
+    impl_->popup_scroll_offset = clamp_scroll_offset(
+        0, impl_->highlighted_index, static_cast<int>(impl_->count()), kComboPopupMaxVisible);
+    sync_accessible_items();
+    queue_redraw();
+}
+
+void ComboBox::close_popup(bool restore_focus) {
+    if (!impl_->popup_open) {
+        return;
+    }
+    preserve_damage_regions_for_next_redraw();
+    impl_->popup_open = false;
+    impl_->armed = false;
+    impl_->armed_index = -1;
+    impl_->highlighted_index = -1;
+    impl_->popup_scroll_offset = 0;
+    if (impl_->editor) {
+        if (restore_focus) {
+            grab_focus();
+        }
+        impl_->editor->set_visible(false);
+        impl_->matches.clear();
+    }
+    sync_accessible_items();
+    queue_redraw();
+}
+
 void ComboBox::set_items(std::vector<std::string> items) {
+    close_popup(true);
     for (const auto& item : impl_->accessible_items) {
         remove_child(*item);
     }
@@ -150,10 +300,13 @@ void ComboBox::set_items(std::vector<std::string> items) {
                 if (!self || !self->impl_->popup_open || !self->is_sensitive()) {
                     return false;
                 }
-                self->preserve_damage_regions_for_next_redraw();
-                self->impl_->popup_open = false;
-                self->impl_->highlighted_index = -1;
-                self->sync_accessible_items();
+                if (self->impl_->filtering() &&
+                    std::find(self->impl_->matches.begin(),
+                              self->impl_->matches.end(),
+                              static_cast<int>(index)) == self->impl_->matches.end()) {
+                    return false;
+                }
+                self->close_popup(true);
                 self->set_selected_index(static_cast<int>(index));
                 self->queue_redraw();
                 return true;
@@ -231,18 +384,33 @@ SizeRequest ComboBox::measure(const Constraints& /*constraints*/) const {
 
 void ComboBox::allocate(const Rect& allocation) {
     Widget::allocate(allocation);
+    if (impl_->filtering()) {
+        impl_->editor->allocate(allocation);
+    }
     sync_accessible_items();
 }
 
 void ComboBox::sync_accessible_items() {
     const auto popup =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F));
+    std::size_t match = 0;
+    if (impl_->filtering()) {
+        auto summary = impl_->count() ? std::to_string(impl_->count()) + " results" : "No matches";
+        const int active = impl_->source(impl_->highlighted_index);
+        if (active >= 0) {
+            summary += ", " + impl_->items[active];
+        }
+        impl_->editor->ensure_accessible().set_description(summary);
+    }
     for (std::size_t index = 0; index < impl_->accessible_items.size(); ++index) {
         auto& item = impl_->accessible_items[index];
-        const int row = static_cast<int>(index) - impl_->popup_scroll_offset;
+        const bool included =
+            !impl_->filtering() ||
+            (match < impl_->count() && impl_->matches[match] == static_cast<int>(index));
+        const int row = included ? static_cast<int>(match++) - impl_->popup_scroll_offset : -1;
         item->allocate(row >= 0 && row < popup.visible_count
                            ? Rect{popup.bounds.x + 1,
                                   popup.bounds.y + 1 + static_cast<float>(row) * popup.item_height,
@@ -251,23 +419,25 @@ void ComboBox::sync_accessible_items() {
                            : Rect{});
         item->set_state_flag(StateFlags::Selected,
                              static_cast<int>(index) == impl_->selected_index);
-        item->ensure_accessible().set_hidden(!impl_->popup_open);
+        item->ensure_accessible().set_hidden(!impl_->popup_open || !included);
     }
 }
 
 bool ComboBox::handle_mouse_event(const MouseEvent& event) {
     const auto keep_alive = weak_from_this().lock();
-    if (event.button != 1 || impl_->items.empty()) {
+    if (((event.type == MouseEvent::Type::Press || event.type == MouseEvent::Type::Release) &&
+         event.button != 1) ||
+        impl_->items.empty()) {
         return false;
     }
 
     const auto popup =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F));
     const auto point = Point{event.x, event.y};
-    const int item_count = static_cast<int>(impl_->items.size());
+    const int item_count = static_cast<int>(impl_->count());
 
     switch (event.type) {
     case MouseEvent::Type::Press:
@@ -281,18 +451,12 @@ bool ComboBox::handle_mouse_event(const MouseEvent& event) {
         bool consumed = false;
 
         if (impl_->armed_index >= 0) {
-            if (release_index == impl_->armed_index) {
-                set_selected_index(release_index);
-                consumed = true;
+            const int source = impl_->source(release_index);
+            consumed = release_index == impl_->armed_index && source >= 0;
+            close_popup(true);
+            if (consumed) {
+                set_selected_index(source);
             }
-            preserve_damage_regions_for_next_redraw();
-            impl_->popup_open = false;
-            impl_->highlighted_index = -1;
-            impl_->armed_index = -1;
-            impl_->armed = false;
-            impl_->popup_scroll_offset = 0;
-            sync_accessible_items();
-            invalidate_popup_frame(*this);
             return consumed;
         }
 
@@ -304,7 +468,12 @@ bool ComboBox::handle_mouse_event(const MouseEvent& event) {
         }
 
         preserve_damage_regions_for_next_redraw();
-        impl_->popup_open = !impl_->popup_open;
+        if (impl_->popup_open) {
+            close_popup(true);
+            return true;
+        }
+        impl_->popup_open = true;
+        start_search();
         impl_->highlighted_index = impl_->popup_open ? std::max(0, impl_->selected_index) : -1;
         impl_->popup_scroll_offset = clamp_scroll_offset(
             impl_->popup_scroll_offset, impl_->highlighted_index, item_count, popup.visible_count);
@@ -370,14 +539,14 @@ bool ComboBox::handle_key_event(const KeyEvent& event) {
         return false;
     }
 
-    const auto last_index = static_cast<int>(impl_->items.size()) - 1;
+    const auto last_index = static_cast<int>(impl_->count()) - 1;
     const auto popup_visible_count =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F))
             .visible_count;
-    auto item_count = static_cast<int>(impl_->items.size());
+    auto item_count = static_cast<int>(impl_->count());
     auto update_scroll = [&] {
         impl_->popup_scroll_offset = clamp_scroll_offset(
             impl_->popup_scroll_offset, impl_->highlighted_index, item_count, popup_visible_count);
@@ -386,6 +555,7 @@ bool ComboBox::handle_key_event(const KeyEvent& event) {
         preserve_damage_regions_for_next_redraw();
         impl_->popup_open = true;
         impl_->highlighted_index = std::clamp(highlight, 0, last_index);
+        start_search();
         update_scroll();
         sync_accessible_items();
         invalidate_popup_frame(*this);
@@ -394,16 +564,15 @@ bool ComboBox::handle_key_event(const KeyEvent& event) {
     if (impl_->popup_open) {
         switch (event.key) {
         case KeyCode::Escape:
-            preserve_damage_regions_for_next_redraw();
-            impl_->popup_open = false;
-            impl_->highlighted_index = -1;
-            impl_->popup_scroll_offset = 0;
-            sync_accessible_items();
-            invalidate_popup_frame(*this);
+            close_popup(true);
             return true;
         case KeyCode::Up: {
+            if (!item_count) {
+                return true;
+            }
             if (impl_->highlighted_index < 0) {
-                impl_->highlighted_index = std::max(0, impl_->selected_index);
+                impl_->highlighted_index =
+                    impl_->filtering() ? 0 : std::max(0, impl_->selected_index);
             } else if (impl_->highlighted_index > 0) {
                 --impl_->highlighted_index;
             }
@@ -413,8 +582,12 @@ bool ComboBox::handle_key_event(const KeyEvent& event) {
             return true;
         }
         case KeyCode::Down: {
+            if (!item_count) {
+                return true;
+            }
             if (impl_->highlighted_index < 0) {
-                impl_->highlighted_index = std::max(0, impl_->selected_index);
+                impl_->highlighted_index =
+                    impl_->filtering() ? 0 : std::max(0, impl_->selected_index);
             } else if (impl_->highlighted_index < last_index) {
                 ++impl_->highlighted_index;
             }
@@ -437,15 +610,17 @@ bool ComboBox::handle_key_event(const KeyEvent& event) {
             return true;
         case KeyCode::Return:
         case KeyCode::Space: {
-            if (impl_->highlighted_index >= 0) {
-                set_selected_index(impl_->highlighted_index);
+            if (impl_->filtering() && event.key == KeyCode::Space) {
+                return false;
             }
-            preserve_damage_regions_for_next_redraw();
-            impl_->popup_open = false;
-            impl_->highlighted_index = -1;
-            impl_->popup_scroll_offset = 0;
-            sync_accessible_items();
-            invalidate_popup_frame(*this);
+            const int source = impl_->source(impl_->highlighted_index);
+            if (source < 0 && impl_->filtering()) {
+                return true;
+            }
+            close_popup(true);
+            if (source >= 0) {
+                set_selected_index(source);
+            }
             return true;
         }
         default:
@@ -493,7 +668,7 @@ bool ComboBox::hit_test(Point point) const {
 
     const auto popup =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F));
     return popup.bounds.contains(point);
@@ -507,7 +682,7 @@ std::vector<Rect> ComboBox::damage_regions() const {
     auto regions = std::vector<Rect>{allocation()};
     const auto popup =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F));
     if (popup.visible_count > 0) {
@@ -521,15 +696,8 @@ CursorShape ComboBox::cursor_shape() const {
 }
 
 void ComboBox::on_focus_changed(bool focused) {
-    if (!focused && impl_->popup_open) {
-        preserve_damage_regions_for_next_redraw();
-        impl_->popup_open = false;
-        impl_->armed = false;
-        impl_->armed_index = -1;
-        impl_->highlighted_index = -1;
-        impl_->popup_scroll_offset = 0;
-        sync_accessible_items();
-        invalidate_popup_frame(*this);
+    if (!focused && !impl_->filtering()) {
+        close_popup(false);
     }
 }
 
@@ -614,13 +782,16 @@ void ComboBox::snapshot(SnapshotContext& ctx) const {
         draw_chevron(inner.right() - (arrow_width * 0.5F), inner.y + (inner.height * 0.5F));
     }
 
+    if (impl_->filtering()) {
+        Widget::snapshot(ctx);
+    }
     if (!impl_->popup_open || impl_->items.empty()) {
         return;
     }
 
     const auto popup =
         popup_geometry(allocation(),
-                       impl_->items.size(),
+                       impl_->popup_rows(),
                        std::max(theme_number("popup-item-height", 28.0F),
                                 measure_text("Ag", combo_box_font()).height + 10.0F));
     if (popup.visible_count <= 0) {
@@ -653,7 +824,15 @@ void ComboBox::snapshot(SnapshotContext& ctx) const {
     const auto selected_bg = theme_color("popup-selected-background");
 
     float row_y = popup_inner.y;
-    const int item_count = static_cast<int>(impl_->items.size());
+    const int item_count = static_cast<int>(impl_->count());
+    if (!item_count) {
+        add_text_elided(ctx,
+                        {popup_inner.x + 12.0F, row_y + 4.0F},
+                        "No matches",
+                        std::max(0.0F, popup_inner.width - 24.0F),
+                        text_color,
+                        font);
+    }
     const int effective_scroll = clamp_scroll_offset(
         impl_->popup_scroll_offset, impl_->highlighted_index, item_count, popup.visible_count);
     for (int row = 0; row < popup.visible_count; ++row) {
@@ -662,7 +841,8 @@ void ComboBox::snapshot(SnapshotContext& ctx) const {
             row_y += popup.item_height;
             continue;
         }
-        const bool selected = index == impl_->selected_index;
+        const int source = impl_->source(index);
+        const bool selected = source == impl_->selected_index;
         const bool highlighted = index == impl_->highlighted_index;
         Color row_bg = selected ? selected_bg : Color{};
         if (highlighted) {
@@ -677,7 +857,7 @@ void ComboBox::snapshot(SnapshotContext& ctx) const {
                                  selection_radius);
         }
 
-        const auto item_text = impl_->items[static_cast<std::size_t>(index)];
+        const auto& item_text = impl_->items[static_cast<std::size_t>(source)];
         const auto item_size = measure_text(item_text, font);
         const float text_y = row_y + std::max(0.0F, (popup.item_height - item_size.height) * 0.5F);
         add_text_elided(ctx,
