@@ -12,6 +12,7 @@
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
 #include <nk/widgets/label.h>
@@ -207,5 +208,24 @@ TEST_CASE("Recorder consumes bound shortcuts until completion or cancellation") 
     window.dispatch_key_event(key(KeyCode::Escape));
     CHECK_FALSE(recorder->recording());
     CHECK(recorder->shortcut().key == KeyCode::S);
+}
+
+TEST_CASE("Asynchronous file choices respect cancellation, manual edits and destruction") {
+    FilePicker::Completion finish;
+    auto picker = FilePicker::create([&](auto callback) { finish = std::move(callback); });
+    picker->set_path("initial");
+    picker->browse();
+    finish(Unexpected(FileDialogError::Cancelled));
+    CHECK(picker->path() == "initial");
+    picker->browse();
+    finish(std::string("selected"));
+    CHECK(picker->path() == "selected");
+    picker->browse();
+    picker->set_path("typed");
+    finish(std::string("late"));
+    CHECK(picker->path() == "typed");
+    picker->browse();
+    picker.reset();
+    finish(std::string("ignored"));
 }
 } // namespace
