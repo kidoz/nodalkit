@@ -128,6 +128,26 @@ To run the hardware checks from CI, select `windows_vulkan_gpu` in a manual
 run on `main`. This requires an interactive Windows x64 self-hosted runner
 labelled `vulkan` with the toolchain, SDK and driver installed.
 
+### Renderer benchmarks
+
+Run the release benchmarks without validation or debug layers on an idle
+desktop. Each backend and workload runs in a separate process.
+
+```powershell
+meson test -C build-vk --benchmark --suite windows-renderers --num-processes 1 -v
+```
+
+The benchmark changes 14 labels, scrolls a list by one row, invalidates a
+40 by 40 logical region, or alternates the window width between 720 and 760
+logical units. Each run discards 20 warm-up frames and samples 100 frames.
+It reports the initial client size, scale, median and p95 CPU frame time
+through presentation submission, process peak working set and fallback
+frame count. The working set includes host memory used during startup.
+D3D uses a sync interval of one. Vulkan prefers mailbox when available and
+otherwise uses FIFO. Presentation waits can dominate CPU timing, so use
+these numbers for local comparisons only. They do not measure display
+latency, GPU execution time or video memory consumption.
+
 ## Packaging
 
 - On Windows, NodalKit builds as a static library. `nodalkit.pc` publishes

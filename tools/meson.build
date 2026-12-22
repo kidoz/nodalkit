@@ -44,6 +44,25 @@ trace_capture_harness = executable('nk_trace_capture_harness',
     dependencies : nk_dep,
 )
 
+if host_system == 'windows'
+    renderer_benchmark = executable('nk_windows_renderer_benchmark',
+        'windows_renderer_benchmark.cpp',
+        dependencies : nk_dep,
+    )
+    benchmark_backends = ['d3d11', 'd3d12']
+    if vulkan_enabled
+        benchmark_backends += 'vulkan'
+    endif
+    foreach backend : benchmark_backends
+        foreach workload : ['text', 'scroll', 'localized-redraw', 'resize']
+            benchmark(backend + '-' + workload, renderer_benchmark,
+                args : [backend, workload], suite : 'windows-renderers',
+                timeout : 120,
+            )
+        endforeach
+    endforeach
+endif
+
 overlay_screenshot_harness = executable('nk_overlay_screenshot_harness',
     'overlay_screenshot_harness.cpp',
     dependencies : nk_dep,
