@@ -12,6 +12,7 @@
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/date_picker.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
@@ -227,6 +228,31 @@ TEST_CASE("Asynchronous file choices respect cancellation, manual edits and dest
     picker->browse();
     picker.reset();
     finish(std::string("ignored"));
+}
+
+TEST_CASE("Date picker validates leap dates, applies edits and discards cancellation") {
+    Window host({.title = "Dates", .width = 600, .height = 480});
+    auto picker = DatePicker::create();
+    host.set_child(picker);
+    picker->grab_focus();
+    CHECK_FALSE(picker->date());
+    CHECK_FALSE(picker->set_date(Date{2025, 2, 29}));
+    REQUIRE(picker->set_range({2024, 2, 1}, {2024, 3, 1}));
+    REQUIRE(picker->set_date(Date{2024, 2, 28}));
+    CHECK_FALSE(picker->set_date(Date{2024, 3, 2}));
+    host.dispatch_key_event(key(KeyCode::Return));
+    host.dispatch_key_event(key(KeyCode::Tab));
+    host.dispatch_key_event(key(KeyCode::Right));
+    host.dispatch_key_event(key(KeyCode::Escape));
+    CHECK(picker->label() == "2024-02-28");
+    host.dispatch_key_event(key(KeyCode::Return));
+    host.dispatch_key_event(key(KeyCode::Tab));
+    host.dispatch_key_event(key(KeyCode::Right));
+    host.dispatch_key_event(key(KeyCode::Tab, Modifiers::Shift));
+    host.dispatch_key_event(key(KeyCode::Return));
+    CHECK(picker->label() == "2024-02-29");
+    CHECK(picker->set_date(std::nullopt));
+    CHECK_FALSE(picker->date());
 }
 
 TEST_CASE("Invalid picker drafts cannot dismiss through the default dialog action") {
