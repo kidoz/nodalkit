@@ -27,6 +27,7 @@
 #include <nk/model/list_model_adapters.h>
 #include <nk/model/selection_model.h>
 #include <nk/model/tree_model.h>
+#include <nk/model/undo_stack.h>
 #include <nk/platform/events.h>
 #include <nk/render/image_node.h>
 #include <nk/render/renderer.h>
@@ -35,15 +36,20 @@
 #include <nk/style/theme.h>
 #include <nk/widgets/auto_complete_box.h>
 #include <nk/widgets/box.h>
+#include <nk/widgets/breadcrumb_bar.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/canvas_widget.h>
+#include <nk/widgets/chart_view.h>
+#include <nk/widgets/code_editor.h>
 #include <nk/widgets/color_picker.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/command_palette.h>
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
+#include <nk/widgets/dock_manager.h>
 #include <nk/widgets/dock_panel.h>
+#include <nk/widgets/file_browser.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
@@ -52,8 +58,10 @@
 #include <nk/widgets/label.h>
 #include <nk/widgets/list_view.h>
 #include <nk/widgets/menu_bar.h>
+#include <nk/widgets/notification_center.h>
 #include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
+#include <nk/widgets/rich_text_editor.h>
 #include <nk/widgets/scroll_area.h>
 #include <nk/widgets/search_field.h>
 #include <nk/widgets/segmented_control.h>
@@ -62,7 +70,9 @@
 #include <nk/widgets/text_area.h>
 #include <nk/widgets/text_field.h>
 #include <nk/widgets/time_picker.h>
+#include <nk/widgets/tree_table.h>
 #include <nk/widgets/tree_view.h>
+#include <nk/widgets/wizard.h>
 #include <string>
 #include <vector>
 
@@ -392,6 +402,26 @@ void check_widgets() {
     dialog->set_default_response(nk::DialogResponse::Cancel);
     check(!dialog->is_presented(), "Dialog starts unpresented");
 
+    {
+        nk::UndoStack history;
+        check(!history.can_undo(), "UndoStack");
+        auto manager = nk::DockManager::create(nk::CodeEditor::create());
+        check(manager->add_panel("files", "Files", nk::FileBrowser::create()),
+              "DockManager::add_panel");
+        auto steps = nk::Wizard::create();
+        steps->add_step("Write", nk::RichTextEditor::create());
+        check(steps->next(), "Wizard::next");
+        auto chart = nk::ChartView::create();
+        check(chart->set_points({{"A", 1}}), "ChartView::set_points");
+        auto outline = nk::TreeTable::create(std::make_shared<nk::TreeModel>());
+        check(outline->node_at(0) == nk::InvalidTreeNodeId, "TreeTable::node_at");
+        auto crumbs = nk::BreadcrumbBar::create();
+        crumbs->set_location("a/b");
+        check(crumbs->depth() == 2, "BreadcrumbBar::set_location");
+        auto notices = nk::NotificationCenter::create();
+        notices->post("Ready", "Finished");
+        check(notices->unread_count() == 1, "NotificationCenter::post");
+    }
     auto suggestions = nk::AutoCompleteBox::create();
     suggestions->set_items({"North", "South"});
     auto inspector = nk::PropertyGrid::create();

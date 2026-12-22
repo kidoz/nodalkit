@@ -41,6 +41,7 @@
 #include <nk/model/selection_model.h>
 #include <nk/model/state_store.h>
 #include <nk/model/tree_model.h>
+#include <nk/model/undo_stack.h>
 #include <nk/platform/application.h>
 #include <nk/platform/drag_drop.h>
 #include <nk/platform/events.h>
@@ -73,10 +74,13 @@
 #include <nk/widgets/badge.h>
 #include <nk/widgets/banner.h>
 #include <nk/widgets/box.h>
+#include <nk/widgets/breadcrumb_bar.h>
 #include <nk/widgets/busy_overlay.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/button_content.h>
+#include <nk/widgets/chart_view.h>
 #include <nk/widgets/clamp.h>
+#include <nk/widgets/code_editor.h>
 #include <nk/widgets/color_picker.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/command_palette.h>
@@ -84,8 +88,10 @@
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
+#include <nk/widgets/dock_manager.h>
 #include <nk/widgets/dock_panel.h>
 #include <nk/widgets/expander.h>
+#include <nk/widgets/file_browser.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
@@ -100,12 +106,14 @@
 #include <nk/widgets/menu_button.h>
 #include <nk/widgets/navigation_split_view.h>
 #include <nk/widgets/navigation_stack.h>
+#include <nk/widgets/notification_center.h>
 #include <nk/widgets/overlay_split_view.h>
 #include <nk/widgets/popover.h>
 #include <nk/widgets/preferences.h>
 #include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
 #include <nk/widgets/revealer.h>
+#include <nk/widgets/rich_text_editor.h>
 #include <nk/widgets/scroll_area.h>
 #include <nk/widgets/search_bar.h>
 #include <nk/widgets/segmented_control.h>
@@ -121,9 +129,11 @@
 #include <nk/widgets/toast_overlay.h>
 #include <nk/widgets/toolbar.h>
 #include <nk/widgets/toolbar_view.h>
+#include <nk/widgets/tree_table.h>
 #include <nk/widgets/tree_view.h>
 #include <nk/widgets/view_stack.h>
 #include <nk/widgets/window_title.h>
+#include <nk/widgets/wizard.h>
 
 namespace {
 
@@ -192,6 +202,87 @@ void force_symbol_references() {
     (void)&nk::DataTable::cancel_edit;
     (void)&nk::DataTable::is_editing;
     (void)&nk::DataTable::edit_error;
+    (void)&nk::UndoStack::push;
+    (void)&nk::UndoStack::undo;
+    (void)&nk::UndoStack::redo;
+    (void)&nk::UndoStack::clear;
+    (void)&nk::UndoStack::can_undo;
+    (void)&nk::UndoStack::can_redo;
+    (void)&nk::UndoStack::undo_label;
+    (void)&nk::UndoStack::redo_label;
+    (void)&nk::UndoStack::on_changed;
+    (void)&nk::BreadcrumbBar::create;
+    (void)&nk::BreadcrumbBar::set_location;
+    (void)&nk::BreadcrumbBar::location;
+    (void)&nk::BreadcrumbBar::on_location_requested;
+    (void)&nk::FileBrowser::create;
+    (void)&nk::FileBrowser::open_directory;
+    (void)&nk::FileBrowser::refresh;
+    (void)&nk::FileBrowser::go_up;
+    (void)&nk::FileBrowser::directory;
+    (void)&nk::FileBrowser::entries;
+    (void)&nk::FileBrowser::error;
+    (void)&nk::FileBrowser::activate;
+    (void)&nk::FileBrowser::on_file_activated;
+    (void)&nk::FileBrowser::on_directory_changed;
+    (void)&nk::ChartView::create;
+    (void)&nk::ChartView::type;
+    (void)&nk::ChartView::set_type;
+    (void)&nk::ChartView::set_points;
+    (void)&nk::ChartView::points;
+    (void)&nk::ChartView::selected_index;
+    (void)&nk::ChartView::select;
+    (void)&nk::ChartView::on_selection_changed;
+    (void)&nk::ChartView::measure;
+    (void)&nk::ChartView::handle_key_event;
+    (void)&nk::ChartView::handle_mouse_event;
+    (void)&nk::TreeTable::create;
+    (void)&nk::TreeTable::tree;
+    (void)&nk::TreeTable::node_at;
+    (void)&nk::TreeTable::current_node;
+    (void)&nk::TreeTable::on_node_activated;
+    (void)&nk::TreeTable::handle_key_event;
+    (void)&nk::DockPanel::docked_edge;
+    (void)&nk::DockManager::create;
+    (void)&nk::DockManager::add_panel;
+    (void)&nk::DockManager::panel;
+    (void)&nk::DockManager::save_layout;
+    (void)&nk::DockManager::restore_layout;
+    (void)&nk::DockManager::measure;
+    (void)&nk::DockManager::allocate;
+    (void)&nk::Wizard::create;
+    (void)&nk::Wizard::add_step;
+    (void)&nk::Wizard::current_step;
+    (void)&nk::Wizard::error;
+    (void)&nk::Wizard::finished;
+    (void)&nk::Wizard::next;
+    (void)&nk::Wizard::back;
+    (void)&nk::Wizard::restart;
+    (void)&nk::Wizard::on_step_changed;
+    (void)&nk::Wizard::on_finished;
+    (void)&nk::NotificationCenter::create;
+    (void)&nk::NotificationCenter::post;
+    (void)&nk::NotificationCenter::history;
+    (void)&nk::NotificationCenter::unread_count;
+    (void)&nk::NotificationCenter::mark_read;
+    (void)&nk::NotificationCenter::dismiss;
+    (void)&nk::NotificationCenter::mark_all_read;
+    (void)&nk::NotificationCenter::clear;
+    (void)&nk::NotificationCenter::save_history;
+    (void)&nk::NotificationCenter::restore_history;
+    (void)&nk::NotificationCenter::on_changed;
+    (void)&nk::CodeEditor::create;
+    (void)&nk::CodeEditor::toggle_fold;
+    (void)&nk::CodeEditor::unfold_all;
+    (void)&nk::CodeEditor::folded;
+    (void)&nk::CodeEditor::visible_line_count;
+    (void)&nk::CodeEditor::handle_key_event;
+    (void)&nk::CodeEditor::handle_mouse_event;
+    (void)&nk::RichTextEditor::create;
+    (void)&nk::RichTextEditor::toggle_format;
+    (void)&nk::RichTextEditor::toggle_selection;
+    (void)&nk::RichTextEditor::has_format;
+    (void)&nk::RichTextEditor::handle_key_event;
     (void)&nk::AutoCompleteBox::create;
     (void)&nk::AutoCompleteBox::set_items;
     (void)&nk::AutoCompleteBox::set_provider;
