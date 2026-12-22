@@ -12,6 +12,8 @@
 #include <nk/render/render_node.h>
 #include <nk/render/renderer.h>
 #include <nk/render/snapshot_context.h>
+#include <nk/widgets/breadcrumb_bar.h>
+#include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
 #include <stdexcept>
 
@@ -89,5 +91,39 @@ TEST_CASE("Command history rejects recursion and retains its redo branch on fail
     CHECK(events == 7);
     stack.clear();
     CHECK_FALSE(stack.can_undo());
+}
+
+TEST_CASE("Breadcrumbs map ancestors and the browser preserves its listing on errors") {
+    Sandbox s;
+    auto child = s.dir / fs::path(u8"notes-\u03b1");
+    fs::create_directory(child);
+    std::ofstream(s.dir / "file.txt") << "test";
+    auto crumbs = BreadcrumbBar::create();
+    crumbs->set_location(child);
+    CHECK(crumbs->location() == child);
+    fs::path parent;
+    (void)crumbs->on_location_requested().connect([&](fs::path location) { parent = location; });
+    crumbs->handle_key_event(key(KeyCode::End));
+    REQUIRE(crumbs->handle_key_event(key(KeyCode::Return)));
+    CHECK(parent == s.dir);
+    auto browser = FileBrowser::create();
+    REQUIRE(browser->open_directory(s.dir));
+    REQUIRE(browser->entries().size() == 2);
+    CHECK(browser->entries()[0].directory);
+    CHECK_FALSE(browser->open_directory(s.dir / "missing"));
+    CHECK(browser->error());
+    CHECK(browser->directory() == fs::canonical(s.dir));
+    fs::path selected;
+    (void)browser->on_file_activated().connect([&](fs::path path) { selected = path; });
+    REQUIRE(browser->activate(1));
+    CHECK(selected.filename() == "file.txt");
+    REQUIRE(browser->activate(0));
+    CHECK(browser->entries().empty());
+    REQUIRE(browser->go_up());
+    CHECK_FALSE(browser->error());
+    CHECK_FALSE(browser->activate(9));
+    std::ofstream(s.dir / "another.txt") << "x";
+    CHECK(browser->refresh());
+    CHECK(browser->entries().size() == 3);
 }
 } // namespace
