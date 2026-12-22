@@ -15,6 +15,7 @@
 #include <nk/widgets/breadcrumb_bar.h>
 #include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
+#include <nk/widgets/notification_center.h>
 #include <stdexcept>
 
 namespace {
@@ -125,5 +126,36 @@ TEST_CASE("Breadcrumbs map ancestors and the browser preserves its listing on er
     std::ofstream(s.dir / "another.txt") << "x";
     CHECK(browser->refresh());
     CHECK(browser->entries().size() == 3);
+}
+
+TEST_CASE("Notifications persist order, read state and arbitrary text") {
+    Sandbox s;
+    Settings store(s.dir / "history.ini");
+    auto notices = NotificationCenter::create(2);
+    notices->post("old", "drop");
+    notices->post("item", "first\nline,2%");
+    notices->post("today", "last");
+    auto status = notices->children().front()->accessible();
+    REQUIRE(status);
+    CHECK(status->role() == AccessibleRole::Status);
+    CHECK(status->name() == "2 unread");
+    REQUIRE(notices->history().size() == 2);
+    CHECK(notices->mark_read(0));
+    CHECK(status->name() == "1 unread");
+    CHECK_FALSE(notices->mark_read(0));
+    notices->save_history(store, "events");
+    REQUIRE(store.save());
+    Settings loaded(store.path());
+    REQUIRE(loaded.load());
+    notices->clear();
+    REQUIRE(notices->restore_history(loaded, "events"));
+    REQUIRE(notices->history().size() == 2);
+    CHECK(notices->history()[1].message == "first\nline,2%");
+    CHECK(notices->unread_count() == 1);
+    loaded.set_string_list("events", {"1", "invalid"});
+    CHECK_FALSE(notices->restore_history(loaded, "events"));
+    REQUIRE(notices->dismiss(0));
+    notices->mark_all_read();
+    CHECK(notices->unread_count() == 0);
 }
 } // namespace
