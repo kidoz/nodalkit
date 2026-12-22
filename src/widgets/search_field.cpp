@@ -22,8 +22,8 @@ SearchField::SearchField(std::string placeholder) : TextField({}), impl_(std::ma
     add_style_class("search-field");
     set_placeholder(std::move(placeholder));
     impl_->text_changed =
-        ScopedConnection(TextField::on_text_changed().connect([this](std::string_view value) {
-            ensure_accessible().set_value(std::string(value));
+        ScopedConnection(TextField::on_text_changed().connect([this](std::string_view) {
+            // TextField maintains the accessible value, including secure masking.
             // The clear control appears/disappears with the query, outside the
             // editor's localized text damage region.
             queue_redraw();

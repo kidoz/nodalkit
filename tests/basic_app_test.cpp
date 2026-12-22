@@ -50,6 +50,7 @@
 #include <nk/widgets/menu_bar.h>
 #include <nk/widgets/progress_bar.h>
 #include <nk/widgets/scroll_area.h>
+#include <nk/widgets/search_field.h>
 #include <nk/widgets/segmented_control.h>
 #include <nk/widgets/status_bar.h>
 #include <nk/widgets/text_area.h>
@@ -7478,6 +7479,60 @@ TEST_CASE("Nested text changes preserve the original event for later listeners",
     field->set_text(original);
     CHECK(events == std::vector<std::string>{replacement, original});
     CHECK(field->text() == replacement);
+}
+
+TEST_CASE("Secure hit testing follows painted bullets through selection and scrolling",
+          "[app][text][privacy]") {
+    const float width = GENERATE(320.0F, 52.0F);
+    auto click = [width](const std::string& value, bool secure) {
+        nk::Window window;
+        auto field = nk::TextField::create(value);
+        window.set_child(field);
+        field->set_secure_text_entry(secure);
+        field->allocate({0, 0, width, 36});
+        REQUIRE(field->handle_mouse_event(
+            {.type = nk::MouseEvent::Type::Press, .x = 28, .y = 18, .button = 1}));
+        const auto start = field->cursor_position();
+        REQUIRE(field->handle_mouse_event(
+            {.type = nk::MouseEvent::Type::Move, .x = 36, .y = 18, .button = 1}));
+        return std::pair{start, field->cursor_position()};
+    };
+    std::string mask;
+    for (int i = 0; i < 10; ++i) {
+        mask += "\xE2\x80\xA2";
+    }
+    const auto [start, end] = click(mask, false);
+    const auto expected = std::pair{start / 3, end / 3};
+    CHECK(click("iiiiiiiiii", true) == expected);
+    CHECK(click("WWWWWWWWWW", true) == expected);
+}
+
+TEST_CASE("Secure hit testing never splits combined or multibyte characters", "[app][text]") {
+    nk::Window window;
+    auto field = nk::TextField::create("a\xCC\x81\xF0\x9F\x98\x80");
+    field->set_secure_text_entry(true);
+    window.set_child(field);
+    field->allocate({0, 0, 320, 36});
+    for (int x = 1; x < 120; ++x) {
+        REQUIRE(field->handle_mouse_event({.type = nk::MouseEvent::Type::Press,
+                                           .x = static_cast<float>(x),
+                                           .y = 18,
+                                           .button = 1}));
+        auto position = field->cursor_position();
+        CHECK((position == 0 || position == 3 || position == 7));
+    }
+    CHECK(field->cursor_position() == 7);
+}
+
+TEST_CASE("Secure search fields retain the base editor's masked accessible value",
+          "[app][text][privacy]") {
+    auto field = nk::SearchField::create();
+    field->set_secure_text_entry(true);
+    field->set_text("abc");
+    REQUIRE(field->accessible());
+    CHECK(field->accessible()->value() == "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2");
+    field->set_secure_text_entry(false);
+    CHECK(field->accessible()->value() == "abc");
 }
 
 TEST_CASE("A text listener can release the final reference to its field", "[app][text][lifetime]") {

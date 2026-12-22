@@ -28,6 +28,17 @@ using detail::previous_grapheme_boundary;
 using detail::previous_word_boundary;
 using detail::word_selection_range;
 
+constexpr std::string_view MaskGlyph = "\xE2\x80\xA2";
+
+std::string mask_text(std::size_t count) {
+    std::string masked;
+    masked.reserve(count * MaskGlyph.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        masked.append(MaskGlyph);
+    }
+    return masked;
+}
+
 FontDescriptor text_field_font() {
     return FontDescriptor{
         .family = {},
@@ -136,13 +147,7 @@ struct TextField::Impl {
         if (!secure_text_entry) {
             return edit.text;
         }
-        const auto count = decode_utf8_units(edit.text).size();
-        std::string masked;
-        masked.reserve(count * 3);
-        for (std::size_t i = 0; i < count; ++i) {
-            masked.append("\xE2\x80\xA2");
-        }
-        return masked;
+        return mask_text(decode_utf8_units(edit.text).size());
     }
 };
 
@@ -258,6 +263,7 @@ void TextField::set_secure_text_entry(bool secure) {
     }
     impl_->secure_text_entry = secure;
     clear_preedit();
+    ensure_caret_visible();
     sync_primary_selection_ownership();
     ensure_accessible().set_value(impl_->accessible_value());
     queue_text_redraw();
@@ -668,7 +674,7 @@ void TextField::snapshot_text(SnapshotContext& ctx) const {
         const auto paint_offset = [&](std::size_t position) {
             return impl_->secure_text_entry
                        ? decode_utf8_units(impl_->edit.display_text().substr(0, position)).size() *
-                             3
+                             MaskGlyph.size()
                        : position;
         };
         const auto selection_base = has_preedit() ? selection_start() : 0;
@@ -801,7 +807,17 @@ std::size_t TextField::hit_test_cursor(Point point) const {
     const auto bounds = text_rect();
     const auto font = text_field_font();
     const float local_x = std::max(0.0F, point.x - bounds.x + impl_->scroll_x);
-    return hit_test_text(impl_->edit.text, font, local_x);
+    const auto& text = impl_->edit.text;
+    if (!impl_->secure_text_entry) {
+        return hit_test_text(text, font, local_x);
+    }
+    // Painting uses one UTF-8 bullet per code point. Convert the hit back to
+    // a committed byte offset, then snap to a legal editing boundary.
+    const auto units = decode_utf8_units(text);
+    const auto mask = mask_text(units.size());
+    const auto index = hit_test_text(mask, font, local_x) / MaskGlyph.size();
+    const auto offset = index < units.size() ? units[index].byte_index : text.size();
+    return nearest_grapheme_boundary(text, offset);
 }
 
 void TextField::move_cursor(std::size_t position, bool extend_selection) {
@@ -1073,11 +1089,7 @@ bool TextField::delete_surrounding_text(std::size_t before_length, std::size_t a
 std::string TextField::composed_display_text() const {
     auto display = impl_->edit.display_text();
     if (impl_->secure_text_entry && !display.empty()) {
-        const auto count = decode_utf8_units(display).size();
-        display.clear();
-        for (std::size_t i = 0; i < count; ++i) {
-            display.append("\xE2\x80\xA2");
-        }
+        return mask_text(decode_utf8_units(display).size());
     }
     return display.empty() ? impl_->placeholder : display;
 }
@@ -1085,7 +1097,8 @@ std::string TextField::composed_display_text() const {
 std::size_t TextField::display_caret_position() const {
     const auto position = impl_->edit.display_caret_position();
     if (impl_->secure_text_entry) {
-        return decode_utf8_units(impl_->edit.display_text().substr(0, position)).size() * 3;
+        return decode_utf8_units(impl_->edit.display_text().substr(0, position)).size() *
+               MaskGlyph.size();
     }
     return position;
 }
