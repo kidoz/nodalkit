@@ -228,4 +228,21 @@ TEST_CASE("Asynchronous file choices respect cancellation, manual edits and dest
     picker.reset();
     finish(std::string("ignored"));
 }
+
+TEST_CASE("Invalid picker drafts cannot dismiss through the default dialog action") {
+    Window host({.title = "Edit"});
+    auto dialog = Dialog::create("Picker");
+    auto editor = Label::create("Invalid");
+    dialog->set_content(editor);
+    dialog->add_button("Cancel", DialogResponse::Cancel);
+    dialog->add_button("Apply", DialogResponse::Accept);
+    dialog->set_default_response(DialogResponse::Accept);
+    dialog->present(host);
+    dialog->set_response_enabled(DialogResponse::Accept, false);
+    REQUIRE(dialog->handle_key_event(key(KeyCode::Return)));
+    REQUIRE(dialog->is_presented());
+    dialog->set_response_enabled(DialogResponse::Accept, true);
+    REQUIRE(dialog->handle_key_event(key(KeyCode::Return)));
+    CHECK_FALSE(dialog->is_presented());
+}
 } // namespace

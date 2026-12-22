@@ -193,6 +193,14 @@ void Dialog::set_default_response(DialogResponse response) {
     impl_->default_response = response;
 }
 
+void Dialog::set_response_enabled(DialogResponse response, bool enabled) {
+    for (auto& entry : impl_->buttons) {
+        if (entry.response == response) {
+            entry.button->set_sensitive(enabled);
+        }
+    }
+}
+
 void Dialog::present(Window& parent) {
     if (impl_->presented && host_window() == &parent) {
         return;
@@ -218,7 +226,7 @@ void Dialog::present(Window& parent) {
     // land on it; the window restores the previous focus when it closes.
     const auto default_button =
         std::ranges::find(impl_->buttons, impl_->default_response, &Impl::ButtonEntry::response);
-    if (default_button != impl_->buttons.end()) {
+    if (default_button != impl_->buttons.end() && default_button->button->is_sensitive()) {
         default_button->button->grab_focus();
     } else if (!impl_->buttons.empty()) {
         impl_->buttons.front().button->grab_focus();
@@ -401,7 +409,9 @@ bool Dialog::handle_key_event(const KeyEvent& event) {
     if (event.key == KeyCode::Escape) {
         auto cancel =
             std::ranges::find(impl_->buttons, DialogResponse::Cancel, &Impl::ButtonEntry::response);
-        close(cancel != impl_->buttons.end() ? cancel->response : DialogResponse::Close);
+        if (cancel == impl_->buttons.end() || cancel->button->is_sensitive()) {
+            close(cancel != impl_->buttons.end() ? cancel->response : DialogResponse::Close);
+        }
         return true;
     }
 
@@ -409,11 +419,15 @@ bool Dialog::handle_key_event(const KeyEvent& event) {
         auto accept = std::ranges::find(
             impl_->buttons, impl_->default_response, &Impl::ButtonEntry::response);
         if (accept != impl_->buttons.end()) {
-            close(accept->response);
+            if (accept->button->is_sensitive()) {
+                close(accept->response);
+            }
             return true;
         }
         if (!impl_->buttons.empty()) {
-            close(impl_->buttons.front().response);
+            if (impl_->buttons.front().button->is_sensitive()) {
+                close(impl_->buttons.front().response);
+            }
             return true;
         }
         close(DialogResponse::Close);

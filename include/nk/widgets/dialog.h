@@ -93,6 +93,8 @@ public:
     /// Return/Space. Defaults to Accept; use Cancel for destructive confirmations.
     /// If that response has no button, the first button is used.
     void set_default_response(DialogResponse response);
+    /// Change all matching buttons and their default key action. Explicit close() still works.
+    void set_response_enabled(DialogResponse response, bool enabled);
 
     /// Present the dialog as a modal overlay on the given parent window.
     /// Idempotent for the same parent — repeated calls with the same
