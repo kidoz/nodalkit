@@ -10,6 +10,7 @@
 #include <nk/widgets/dialog.h>
 #include <nk/widgets/box.h>
 #include <nk/widgets/check_box.h>
+#include <nk/widgets/color_picker.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
@@ -277,6 +278,30 @@ TEST_CASE("Time picker handles noon, midnight and rejected inputs atomically") {
     auto full = TimePicker::create();
     REQUIRE(full->set_time(23, 59));
     CHECK(full->hour() == 23);
+}
+
+TEST_CASE("Color picker preserves alpha and commits only on Apply") {
+    auto sample = ColorPicker::parse_hex("#abcDEF80");
+    REQUIRE(sample);
+    CHECK(ColorPicker::hex(*sample) == "#ABCDEF80");
+    CHECK_FALSE(ColorPicker::parse_hex("ff11gg"));
+    CHECK_FALSE(ColorPicker::parse_hex("#123"));
+    Window host({.title = "Colors", .width = 600, .height = 480});
+    auto picker = ColorPicker::create(*sample);
+    host.set_child(picker);
+    picker->grab_focus();
+    for (bool accept : {false, true}) {
+        host.dispatch_key_event(key(KeyCode::Return));
+        host.dispatch_key_event(key(KeyCode::Tab));
+        host.dispatch_key_event(key(KeyCode::Space));
+        if (accept) {
+            host.dispatch_key_event(key(KeyCode::Tab, Modifiers::Shift));
+            host.dispatch_key_event(key(KeyCode::Return));
+        } else {
+            host.dispatch_key_event(key(KeyCode::Escape));
+        }
+        CHECK(ColorPicker::hex(picker->color()) == (accept ? "#000000FF" : "#ABCDEF80"));
+    }
 }
 
 TEST_CASE("Invalid picker drafts cannot dismiss through the default dialog action") {
