@@ -29,6 +29,7 @@ std::unique_ptr<Renderer> create_metal_renderer();
 #endif
 
 #if defined(_WIN32)
+bool win32_vulkan_available();
 std::unique_ptr<Renderer> create_d3d11_renderer();
 std::unique_ptr<Renderer> create_d3d12_renderer();
 #endif
@@ -483,7 +484,9 @@ bool renderer_backend_available(RendererBackend backend) noexcept {
     case RendererBackend::OpenGL:
         return false;
     case RendererBackend::Vulkan:
-#if defined(NK_HAVE_VULKAN) && (defined(__linux__) || defined(_WIN32))
+#if defined(NK_HAVE_VULKAN) && defined(_WIN32)
+        return win32_vulkan_available();
+#elif defined(NK_HAVE_VULKAN) && defined(__linux__)
         return true;
 #else
         return false;

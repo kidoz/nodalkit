@@ -206,7 +206,7 @@ TEST_CASE("Frame diagnostics retain Vulkan upload and residency counters", "[ren
 
 TEST_CASE("Vulkan shapes wrapped text using the device-scaled wrapping width", "[render][vulkan]") {
     if (!nk::renderer_backend_available(nk::RendererBackend::Vulkan)) {
-        SKIP("Vulkan was not built");
+        SKIP("Vulkan is unavailable in this build or runtime");
     }
     RecordingTextShaper shaper;
     auto renderer = nk::create_renderer(nk::RendererBackend::Vulkan);

@@ -190,8 +190,6 @@ elif host_system == 'linux'
 
     wayland_client_dep = dependency('wayland-client')
     wayland_protocols_dep = dependency('wayland-protocols')
-    vulkan_dep = dependency('vulkan', required : false)
-    glslang_validator = find_program('glslangValidator', required : false)
     xkbcommon_dep = dependency('xkbcommon')
     freetype_dep = dependency('freetype2')
     fontconfig_dep = dependency('fontconfig')
@@ -320,69 +318,6 @@ elif host_system == 'linux'
 
     nk_deps += [wayland_client_dep, xkbcommon_dep, freetype_dep, fontconfig_dep, harfbuzz_dep, gio_dep]
 
-    if vulkan_dep.found() and glslang_validator.found()
-        vulkan_primitive_vert_spv = custom_target('vulkan-primitive-vert-spv',
-            input : 'src/render/shaders/vulkan_primitive.vert',
-            output : 'vulkan_primitive_vert_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'vert',
-                '-x',
-                '--vn', 'nk_vulkan_primitive_vert_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        vulkan_primitive_frag_spv = custom_target('vulkan-primitive-frag-spv',
-            input : 'src/render/shaders/vulkan_primitive.frag',
-            output : 'vulkan_primitive_frag_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'frag',
-                '-x',
-                '--vn', 'nk_vulkan_primitive_frag_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        vulkan_image_vert_spv = custom_target('vulkan-image-vert-spv',
-            input : 'src/render/shaders/vulkan_image.vert',
-            output : 'vulkan_image_vert_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'vert',
-                '-x',
-                '--vn', 'nk_vulkan_image_vert_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        vulkan_image_frag_spv = custom_target('vulkan-image-frag-spv',
-            input : 'src/render/shaders/vulkan_image.frag',
-            output : 'vulkan_image_frag_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'frag',
-                '-x',
-                '--vn', 'nk_vulkan_image_frag_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        nk_sources += files('src/render/vulkan_renderer.cpp')
-        nk_sources += [
-            vulkan_primitive_vert_spv,
-            vulkan_primitive_frag_spv,
-            vulkan_image_vert_spv,
-            vulkan_image_frag_spv,
-        ]
-        nk_deps += vulkan_dep
-        nk_cpp_args += ['-DNK_HAVE_VULKAN']
-    endif
 elif host_system == 'windows'
     add_project_arguments(
         '-DWIN32_LEAN_AND_MEAN',
@@ -410,8 +345,6 @@ elif host_system == 'windows'
     d3d12_dep = cpp_compiler.find_library('d3d12', required : true)
     d3dcompiler_dep = cpp_compiler.find_library('d3dcompiler', required : true)
     dxgi_dep = cpp_compiler.find_library('dxgi', required : true)
-    vulkan_dep = dependency('vulkan', required : false)
-    glslang_validator = find_program('glslangValidator', required : false)
 
     nk_sources += files(
         'src/platform/windows/win32_backend.cpp',
@@ -431,70 +364,58 @@ elif host_system == 'windows'
     # NodalKit is a static_library on Windows (see below), so every one of these
     # must land in nodalkit.pc's Libs.private for downstream links to resolve.
     nk_pkgconfig_private_deps += nk_windows_system_deps
-    if vulkan_dep.found() and glslang_validator.found()
-        vulkan_primitive_vert_spv = custom_target('vulkan-primitive-vert-spv',
-            input : 'src/render/shaders/vulkan_primitive.vert',
-            output : 'vulkan_primitive_vert_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'vert',
-                '-x',
-                '--vn', 'nk_vulkan_primitive_vert_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
+endif
 
-        vulkan_primitive_frag_spv = custom_target('vulkan-primitive-frag-spv',
-            input : 'src/render/shaders/vulkan_primitive.frag',
-            output : 'vulkan_primitive_frag_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'frag',
-                '-x',
-                '--vn', 'nk_vulkan_primitive_frag_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        vulkan_image_vert_spv = custom_target('vulkan-image-vert-spv',
-            input : 'src/render/shaders/vulkan_image.vert',
-            output : 'vulkan_image_vert_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'vert',
-                '-x',
-                '--vn', 'nk_vulkan_image_vert_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        vulkan_image_frag_spv = custom_target('vulkan-image-frag-spv',
-            input : 'src/render/shaders/vulkan_image.frag',
-            output : 'vulkan_image_frag_spv.h',
-            command : [
-                glslang_validator,
-                '-V',
-                '-S', 'frag',
-                '-x',
-                '--vn', 'nk_vulkan_image_frag_spv',
-                '@INPUT@',
-                '-o', '@OUTPUT@',
-            ])
-
-        nk_sources += files('src/render/vulkan_renderer.cpp')
-        nk_sources += [
-            vulkan_primitive_vert_spv,
-            vulkan_primitive_frag_spv,
-            vulkan_image_vert_spv,
-            vulkan_image_frag_spv,
-        ]
+# Win32 resolves entry points at runtime. Keep SDK headers private to the
+# build and never propagate a Vulkan import library to static consumers.
+vulkan_option = get_option('vulkan').require(
+    host_system in ['linux', 'windows'],
+    error_message : 'Vulkan is supported on Linux and Windows only',
+)
+vulkan_enabled = false
+if not vulkan_option.disabled()
+    vulkan_bin_dirs = []
+    if host_system == 'windows'
+        python = import('python').find_installation()
+        sdk = run_command(python, '-c', 'import os; print(os.getenv("VULKAN_SDK", ""))',
+                          check : true).stdout().strip()
+        vulkan_args = []
+        if sdk != ''
+            vulkan_args += '-I' + (sdk / 'Include')
+            vulkan_bin_dirs += sdk / 'Bin'
+        endif
+        have_vulkan = cpp_compiler.has_header('vulkan/vulkan.h', args : vulkan_args,
+                                              required : vulkan_option)
+    else
+        vulkan_dep = dependency('vulkan', required : vulkan_option)
+        have_vulkan = vulkan_dep.found()
+    endif
+    glslang_validator = find_program('glslangValidator', dirs : vulkan_bin_dirs,
+                                     native : true, required : vulkan_option)
+    vulkan_enabled = have_vulkan and glslang_validator.found()
+endif
+if vulkan_enabled
+    foreach shader : ['primitive', 'image']
+        foreach stage : ['vert', 'frag']
+            stem = 'vulkan_' + shader + '_' + stage + '_spv'
+            nk_sources += custom_target('vulkan-' + shader + '-' + stage + '-spv',
+                input : 'src/render/shaders/vulkan_' + shader + '.' + stage,
+                output : stem + '.h',
+                command : [glslang_validator, '-V', '-S', stage, '-x',
+                           '--vn', 'nk_' + stem, '@INPUT@', '-o', '@OUTPUT@'],
+            )
+        endforeach
+    endforeach
+    nk_sources += files('src/render/vulkan_renderer.cpp')
+    nk_cpp_args += ['-DNK_HAVE_VULKAN']
+    if host_system == 'windows'
+        nk_cpp_args += vulkan_args
+        nk_sources += files('src/render/win32_vulkan_loader.cpp')
+    else
         nk_deps += vulkan_dep
-        nk_cpp_args += ['-DNK_HAVE_VULKAN']
     endif
 endif
+summary('Vulkan renderer', vulkan_enabled, bool_yn : true)
 
 # --- Sanitizer support ---
 

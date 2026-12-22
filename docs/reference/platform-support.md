@@ -26,7 +26,7 @@ package config module in 0.x.
 | -------- | ----------------- | ------- | ---------------------------------- |
 | Linux Wayland | `libNodalKit.so` | Shared | `wayland-client`, `xkbcommon`, `freetype2`, `fontconfig`, `harfbuzz`, `gio-2.0`. On most distributions these come in the matching `-dev` packages. |
 | macOS | `libNodalKit.dylib` | Shared | Nothing extra. The dylib links the Cocoa, CoreGraphics, CoreText, Metal, QuartzCore, and UniformTypeIdentifiers frameworks, and downstream applications pick them up automatically. |
-| Windows | Static library; the exact filename is toolchain-dependent and the current clang-based build emits `libNodalKit.a` | Static | Nothing extra when consuming through `pkg-config`. The generated `nodalkit.pc` includes `user32`, `gdi32`, `advapi32`, `dwmapi`, `ole32`, `shcore`, `imm32`, `uiautomationcore`, `dwrite`, `d3d11`, `d3d12`, `d3dcompiler`, and `dxgi`. Optional Vulkan link flags are present only when Vulkan support was detected while building NodalKit. |
+| Windows | Static library; the exact filename is toolchain-dependent and the current clang-based build emits `libNodalKit.a` | Static | Nothing extra when consuming through `pkg-config`. The generated `nodalkit.pc` includes `user32`, `gdi32`, `advapi32`, `dwmapi`, `ole32`, `shcore`, `imm32`, `uiautomationcore`, `dwrite`, `d3d11`, `d3d12`, `d3dcompiler`, and `dxgi`. Vulkan-enabled builds load the system Vulkan loader on demand and export no Vulkan link or include flags. |
 
 ## Build requirements
 
@@ -36,7 +36,7 @@ package config module in 0.x.
 | Compiler | C++23. |
 | `pkg-config` or `pkgconf` | Required for downstream SDK consumption. |
 | Windows SDK | Win32, DWM, Shell, IMM, UI Automation, DirectWrite, D3D11, D3D12, D3DCompiler, DXGI, and COM development libraries. The primary Windows host uses `clang++` with `lld-link`; MSVC `cl` (VS 2022 17.2+) also builds and passes the suite — see the [Windows support matrix](windows-support-matrix.md). |
-| Vulkan (optional) | A Vulkan SDK or system package discoverable by Meson plus `glslangValidator` at NodalKit build time. When missing, the Windows build still installs the Win32, DirectWrite, D3D11, and D3D12 surface. |
+| Vulkan (optional) | Windows builds need the Vulkan headers and `glslangValidator`. Linux also needs the Vulkan development library. The default `-Dvulkan=auto` omits this renderer if a prerequisite is missing. |
 
 ## Render backends
 
@@ -94,6 +94,12 @@ the Windows Graphics Tools optional feature. Debug-layer errors invalidate the
 GPU path and fail the native pixel checks.
 
 ### Vulkan rendering
+
+On Linux and Windows, configure with `-Dvulkan=enabled` to require the
+renderer or `-Dvulkan=disabled` to skip detection and shader compilation.
+The default is `auto`. Enabling Vulkan leaves Windows' D3D11 preference intact.
+See [Win32 Vulkan setup and verification](windows-support-matrix.md#vulkan-on-windows)
+for the runtime override, fallback behavior and performance checks.
 
 Vulkan uses a Vulkan 1.0 API baseline and negotiates a renderable BGRA8 or
 RGBA8 UNORM surface with nonlinear sRGB presentation. Other surface formats

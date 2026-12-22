@@ -57,6 +57,7 @@ run_target('install-smoke',
         meson.project_source_root() / 'tools' / 'run_install_smoke.py',
         '--source-dir', meson.project_source_root(),
         '--work-dir', meson.project_build_root() / 'install_smoke',
+        '--vulkan', vulkan_enabled ? 'enabled' : 'disabled',
     ],
 )
 

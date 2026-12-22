@@ -13,9 +13,14 @@
 #include <nk/text/text_shaper.h>
 #include <nk/widgets/canvas_widget.h>
 #include <string>
+#include <string_view>
 #include <vector>
 #if defined(__linux__)
 #include <dlfcn.h>
+#elif defined(NK_TEST_WIN32_VULKAN)
+#include <nk/platform/windows_interop.h>
+#include <windows.h>
+bool win32_vulkan_fault_injected();
 #endif
 
 namespace {
@@ -1075,15 +1080,119 @@ TEST_CASE("Vulkan batches uploads and reuses streaming image allocations", "[vul
     CHECK(connection.connected());
 }
 
+#if defined(NK_TEST_WIN32_VULKAN)
+TEST_CASE("Win32 Vulkan startup falls back to software", "[.][vulkan][recovery]") {
+    const auto* fault = std::getenv("NK_TEST_VULKAN_FAULT");
+    REQUIRE(fault);
+    if (std::string_view(fault) == "dispatch" && !native_vulkan_available()) {
+        SKIP("Requires a Vulkan device");
+    }
+    VulkanEnvironment environment;
+    nk::Application app(0, nullptr);
+    nk::Window window({.title = "Vulkan fallback", .width = 320, .height = 200});
+    auto canvas = nk::CanvasWidget::create();
+    auto connection = canvas->on_draw().connect([](nk::SnapshotContext& ctx, nk::Rect area) {
+        ctx.add_color_rect(area, nk::Color::from_rgb(70, 40, 30));
+    });
+    window.set_child(canvas);
+    window.present();
+    REQUIRE(app.event_loop().poll());
+    REQUIRE(win32_vulkan_fault_injected());
+    REQUIRE(window.renderer_backend() == nk::RendererBackend::Software);
+    const auto shot = window.inspector().capture_debug_screenshot();
+    REQUIRE(shot);
+    REQUIRE(shot->source_backend == nk::RendererBackend::Software);
+    check_rgb(*shot, {100, 100}, window.scale_factor(), {70, 40, 30});
+    CHECK(connection.connected());
+}
+
+TEST_CASE("Win32 Vulkan preserves independent windows across resize and restore",
+          "[vulkan][render]") {
+    if (!native_vulkan_available()) {
+        SKIP("Requires a native Vulkan surface");
+    }
+    VulkanEnvironment environment;
+    nk::Application app(0, nullptr);
+    nk::Window first({.title = "Vulkan resize", .width = 320, .height = 200});
+    auto canvas = nk::CanvasWidget::create();
+    uint8_t red = 60;
+    auto connection = canvas->on_draw().connect([&](nk::SnapshotContext& ctx, nk::Rect area) {
+        ctx.add_color_rect(area, nk::Color::from_rgb(red, 35, 40));
+        ctx.add_color_rect({area.x + 50, area.y + 50, 12, 12}, nk::Color::from_rgb(15, 170, 90));
+    });
+    first.set_child(canvas);
+    first.present();
+    REQUIRE(app.event_loop().poll());
+    const auto hwnd = nk::window_hwnd(first);
+    REQUIRE(hwnd != nullptr);
+    auto check_frame = [&] {
+        red += 25;
+        canvas->queue_redraw();
+        REQUIRE(app.event_loop().poll());
+        RECT client{};
+        REQUIRE(GetClientRect(hwnd, &client));
+        const auto path =
+            first.inspector().last_frame_diagnostics().render_hotspot_counters.gpu_present_path;
+        REQUIRE(path != nk::GpuPresentPath::None);
+        REQUIRE(path != nk::GpuPresentPath::SoftwareDirect);
+        REQUIRE(path != nk::GpuPresentPath::SoftwareUpload);
+        const auto shot = first.inspector().capture_debug_screenshot();
+        REQUIRE(shot);
+        REQUIRE(shot->source_backend == nk::RendererBackend::Vulkan);
+        CHECK(shot->width == client.right);
+        CHECK(shot->height == client.bottom);
+        check_rgb(*shot, {100, 100}, first.scale_factor(), {red, 35, 40});
+        check_rgb(*shot, {56, 56}, first.scale_factor(), {15, 170, 90});
+        return shot->width;
+    };
+    const int initial_width = check_frame();
+    {
+        nk::Window other({.title = "Other Vulkan window", .width = 240, .height = 180});
+        other.set_child(nk::CanvasWidget::create());
+        other.present();
+        REQUIRE(app.event_loop().poll());
+        REQUIRE(other.renderer_backend() == nk::RendererBackend::Vulkan);
+        first.resize(470, 270);
+        const int wider = check_frame();
+        CHECK(wider > initial_width);
+        // Exercise the Win32 DPI message even on a single-monitor test host.
+        RECT bounds{};
+        REQUIRE(GetWindowRect(hwnd, &bounds));
+        const auto dpi = static_cast<UINT>(std::lround(first.scale_factor() * 96));
+        const UINT alternate = dpi == 120 ? 144 : 120;
+        const auto other_scale = other.scale_factor();
+        for (const auto next : {alternate, dpi}) {
+            SendMessageW(
+                hwnd, WM_DPICHANGED, MAKEWPARAM(next, next), reinterpret_cast<LPARAM>(&bounds));
+            CHECK(check_frame() == wider);
+            CHECK(first.scale_factor() == static_cast<float>(next) / 96.0F);
+            CHECK(other.scale_factor() == other_scale);
+        }
+        ShowWindow(hwnd, SW_MINIMIZE);
+        (void)app.event_loop().poll();
+        REQUIRE(IsIconic(hwnd));
+        ShowWindow(hwnd, SW_RESTORE);
+        CHECK(check_frame() == wider);
+    }
+    first.resize(320, 200);
+    CHECK(check_frame() == initial_width);
+    CHECK(connection.connected());
+}
+#endif
+
 TEST_CASE("Vulkan recovers after a failed frame", "[vulkan][render][recovery]") {
-#if defined(__linux__)
+#if defined(__linux__) || defined(NK_TEST_WIN32_VULKAN)
     const auto* fault = std::getenv("NK_TEST_VULKAN_FAULT");
     if (fault == nullptr || !native_vulkan_available()) {
-        SKIP("Requires the Linux Vulkan fault interposer and a native surface");
+        SKIP("Requires a Vulkan fault test and a native surface");
     }
+#if defined(NK_TEST_WIN32_VULKAN)
+    const auto injected = win32_vulkan_fault_injected;
+#else
     const auto injected =
         reinterpret_cast<bool (*)()>(dlsym(RTLD_DEFAULT, "nk_vulkan_test_fault_injected"));
     REQUIRE(injected != nullptr);
+#endif
     VulkanEnvironment environment;
     nk::Application app(0, nullptr);
     nk::Window window({.title = "Vulkan frame recovery", .width = 240, .height = 180});
@@ -1129,7 +1238,7 @@ TEST_CASE("Vulkan recovers after a failed frame", "[vulkan][render][recovery]") 
     check_rgb(*shot, {a.x + 100, a.y + 40}, window.scale_factor(), {0, 0, 255});
     CHECK(connection.connected());
 #else
-    SKIP("Fault interposer is Linux-specific");
+    SKIP("Vulkan fault injection is unavailable");
 #endif
 }
 

@@ -1274,7 +1274,7 @@ TEST_CASE("Win32 D3D11 dialog geometry presents on the GPU with a full swapchain
 TEST_CASE("Native Vulkan-capable surfaces expose interop handles", "[app][render]") {
 #if defined(__linux__) || defined(_WIN32)
     if (!nk::renderer_backend_available(nk::RendererBackend::Vulkan)) {
-        SKIP("Vulkan was not built");
+        SKIP("Vulkan is unavailable in this build or runtime");
     }
 #if defined(__linux__)
     if (std::getenv("WAYLAND_DISPLAY") == nullptr) {
@@ -1379,7 +1379,7 @@ TEST_CASE("Desktop backends can opt into the Vulkan renderer backend experimenta
           "[app][render]") {
 #if defined(__linux__) || defined(_WIN32)
     if (!nk::renderer_backend_available(nk::RendererBackend::Vulkan)) {
-        SKIP("Vulkan was not built");
+        SKIP("Vulkan is unavailable in this build or runtime");
     }
 #if defined(__linux__)
     if (std::getenv("WAYLAND_DISPLAY") == nullptr) {
@@ -1529,7 +1529,7 @@ TEST_CASE("GNOME Wayland surfaces activate client-side headerbar chrome",
 TEST_CASE("Vulkan mixed-content frames upload image and text textures", "[app][render]") {
 #if defined(__linux__) || defined(_WIN32)
     if (!nk::renderer_backend_available(nk::RendererBackend::Vulkan)) {
-        SKIP("Vulkan was not built");
+        SKIP("Vulkan is unavailable in this build or runtime");
     }
 #if defined(__linux__)
     if (std::getenv("WAYLAND_DISPLAY") == nullptr) {

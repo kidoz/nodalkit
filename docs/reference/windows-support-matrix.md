@@ -32,7 +32,7 @@ lightly tested · ❌ not implemented.
 | Software | ✅ | Always available; GDI blit path. |
 | D3D11 | 🧪 | Hardware GPU rendering, damage-aware redraw, native readback; `src/render/directx_renderer.cpp`. |
 | D3D12 | 🧪 | D3D12 device, queue and swap chain; D3D11-on-12 drawing, fence synchronization, native readback. |
-| Vulkan | 🧪 | Optional; requires the Vulkan SDK and `glslangValidator` at build time. |
+| Vulkan | 🧪 | Optional. [Build and select Vulkan](#vulkan-on-windows) with a runtime-loaded system driver. |
 
 See [DirectX rendering](platform-support.md#directx-rendering) for selection,
 GPU coverage, software fallback limits, and validation commands.
@@ -93,14 +93,40 @@ Renderer suites report a skip when every case lacks the required native GPU
 backend. Set `NK_REQUIRE_DIRECTX=1` or `NK_REQUIRE_VULKAN=1` to require that
 backend and treat its absence as a failure.
 
-With the Vulkan SDK and its validation layer installed, run:
+## Vulkan on Windows
+
+Set `VULKAN_SDK` to the SDK root or make the Vulkan headers available to
+the compiler and put `glslangValidator` on `PATH`. Meson reports the result
+under **Vulkan renderer**. The default `-Dvulkan=auto` builds Vulkan when
+both prerequisites are present. Use `enabled` to require them and `disabled`
+to build without Vulkan even on a developer machine with the SDK installed.
 
 ```powershell
-python tools/run_vulkan_validation.py meson test -C build-windows -v vulkan_renderer
+$env:CC = "clang"
+$env:CXX = "clang++"
+meson setup build-vk --buildtype=release -Dvulkan=enabled
+meson compile -C build-vk
+python tools/run_vulkan_validation.py meson test -C build-vk -v --num-processes 1 'vulkan_*' renderer basic_app
 ```
 
-The script locates SDK layers through `VULKAN_SDK` when `VK_LAYER_PATH` is not
-already set. It fails on validation warnings or errors.
+D3D11 remains the default. Set `$env:NK_RENDERER_BACKEND = "vulkan"` before
+launching an application. Remove the override with
+`Remove-Item Env:NK_RENDERER_BACKEND` before testing automatic selection.
+If Vulkan was omitted, a request returns to automatic selection. If Vulkan
+was built but the system loader or driver is missing, a new window keeps
+its software renderer when Vulkan attachment fails. Applications need no
+Vulkan SDK to start. Check the [frame diagnostics](platform-support.md#vulkan-rendering)
+to distinguish GPU drawing from software presentation.
+
+Validation requires a working Vulkan driver and `VK_LAYER_KHRONOS_validation`.
+The wrapper uses the SDK's `Bin` directory when `VK_LAYER_PATH` is unset.
+The Windows tests cover independent windows, simulated DPI changes, resize and restore, missing
+loader, driver and command entry points, recording and submission failures,
+fence reset failure and simulated device loss. Faults run as separate tests.
+Hosted CI builds with and without Vulkan and exercises startup fallback.
+To run the hardware checks from CI, select `windows_vulkan_gpu` in a manual
+run on `main`. This requires an interactive Windows x64 self-hosted runner
+labelled `vulkan` with the toolchain, SDK and driver installed.
 
 ## Packaging
 

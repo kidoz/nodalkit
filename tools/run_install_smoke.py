@@ -24,7 +24,7 @@ def meson_command() -> str:
 
 
 def setup_or_reconfigure_build(
-    meson: str, build_dir: Path, source_dir: Path, prefix: Path
+    meson: str, build_dir: Path, source_dir: Path, prefix: Path, vulkan: str
 ) -> None:
     setup_args = [
         meson,
@@ -33,6 +33,7 @@ def setup_or_reconfigure_build(
         str(source_dir),
         f"--prefix={prefix}",
         "--libdir=lib",
+        f"-Dvulkan={vulkan}",
     ]
     if (build_dir / "meson-info" / "meson-info.json").exists():
         run(setup_args[:2] + ["--reconfigure"] + setup_args[2:])
@@ -100,6 +101,10 @@ def validate_install(prefix: Path, host_system: str) -> Path:
     cflags = fields.get("Cflags", "")
     required_libs = ["-lNodalKit"]
     if host_system == "windows":
+        metadata = pc_path.read_text(encoding="utf-8").replace("\\", "/").lower()
+        sdk = os.environ.get("VULKAN_SDK", "").replace("\\", "/").lower()
+        if "vulkan-1" in metadata or (sdk and sdk in metadata):
+            raise SystemExit("nodalkit.pc leaks a Windows Vulkan build dependency")
         required_libs += [
             "-luser32",
             "-lgdi32",
@@ -233,6 +238,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--vulkan", choices=("auto", "enabled", "disabled"), default="auto")
     args = parser.parse_args()
 
     source_dir = args.source_dir.resolve()
@@ -246,7 +252,7 @@ def main() -> int:
     meson = meson_command()
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    setup_or_reconfigure_build(meson, sdk_build_dir, source_dir, prefix)
+    setup_or_reconfigure_build(meson, sdk_build_dir, source_dir, prefix, args.vulkan)
     run([meson, "compile", "-C", str(sdk_build_dir)])
     run([meson, "install", "-C", str(sdk_build_dir), "--skip-subprojects=catch2"])
 
@@ -254,6 +260,8 @@ def main() -> int:
     pc_path = validate_install(prefix, host_system)
 
     env = os.environ.copy()
+    if host_system == "windows":
+        env.pop("VULKAN_SDK", None)
     env["PKG_CONFIG_PATH"] = str(pc_path.parent)
     if shutil.which("pkg-config") is None and shutil.which("pkgconf") is None:
         create_pkg_config_shim(shim_dir, pc_path)

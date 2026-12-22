@@ -1,5 +1,5 @@
 /// @file vulkan_renderer.cpp
-/// @brief Experimental Vulkan renderer scaffold for Linux Wayland and Win32.
+/// @brief Experimental Vulkan renderer for Linux Wayland and Win32.
 
 #include <nk/render/renderer.h>
 
@@ -9,6 +9,8 @@
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
+#define VK_NO_PROTOTYPES
+#include "win32_vulkan_dispatch.h"
 #endif
 
 #include "vulkan_image_frag_spv.h"
@@ -547,28 +549,6 @@ bool vk_ok(VkResult result, std::string_view step) {
     return false;
 }
 
-std::optional<VkSurfaceFormatKHR>
-choose_surface_format(VkPhysicalDevice device, std::span<const VkSurfaceFormatKHR> formats) {
-    // Upload/readback currently use four-byte RGBA/BGRA pixels and shaders
-    // produce encoded colors. Do not silently choose a packed or sRGB target.
-    for (auto format : formats) {
-        if (format.format == VK_FORMAT_UNDEFINED) {
-            format.format = VK_FORMAT_B8G8R8A8_UNORM;
-        }
-        if ((format.format != VK_FORMAT_B8G8R8A8_UNORM &&
-             format.format != VK_FORMAT_R8G8B8A8_UNORM) ||
-            format.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
-            continue;
-        }
-        VkFormatProperties properties{};
-        vkGetPhysicalDeviceFormatProperties(device, format.format, &properties);
-        if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0) {
-            return format;
-        }
-    }
-    return std::nullopt;
-}
-
 VkExtent2D choose_swapchain_extent(const VkSurfaceCapabilitiesKHR& capabilities,
                                    uint32_t desired_width,
                                    uint32_t desired_height) {
@@ -599,7 +579,11 @@ choose_surface_transform(const VkSurfaceCapabilitiesKHR& capabilities) {
     });
 }
 
+#if defined(_WIN32)
+class VulkanRenderer final : public Renderer, private Win32VulkanDispatch {
+#else
 class VulkanRenderer final : public Renderer {
+#endif
 public:
     VulkanRenderer() : software_(std::make_unique<SoftwareRenderer>()) {}
 
@@ -670,6 +654,12 @@ public:
             .ppEnabledExtensionNames = instance_extensions,
         };
 
+#if defined(_WIN32)
+        if (!load_global()) {
+            NK_LOG_WARN("VulkanRenderer", "The system Vulkan loader is unavailable");
+            return false;
+        }
+#endif
         if (!vk_ok(vkCreateInstance(&instance_info, nullptr, &instance_), "vkCreateInstance")) {
             destroy_context();
             return false;
@@ -691,6 +681,13 @@ public:
             return false;
         }
 #elif defined(_WIN32)
+        if (!load_instance(instance_)) {
+            if (vkDestroyInstance) {
+                vkDestroyInstance(instance_, nullptr);
+            }
+            instance_ = VK_NULL_HANDLE;
+            return false;
+        }
         const VkWin32SurfaceCreateInfoKHR win32_surface_info = {
             .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
             .pNext = nullptr,
@@ -1804,6 +1801,29 @@ private:
         return gpu_draw_call_count;
     }
 
+    std::optional<VkSurfaceFormatKHR>
+    choose_surface_format(VkPhysicalDevice device,
+                          std::span<const VkSurfaceFormatKHR> formats) const {
+        // Upload/readback currently use four-byte RGBA/BGRA pixels and shaders
+        // produce encoded colors. Do not silently choose a packed or sRGB target.
+        for (auto format : formats) {
+            if (format.format == VK_FORMAT_UNDEFINED) {
+                format.format = VK_FORMAT_B8G8R8A8_UNORM;
+            }
+            if ((format.format != VK_FORMAT_B8G8R8A8_UNORM &&
+                 format.format != VK_FORMAT_R8G8B8A8_UNORM) ||
+                format.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+                continue;
+            }
+            VkFormatProperties properties{};
+            vkGetPhysicalDeviceFormatProperties(device, format.format, &properties);
+            if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0) {
+                return format;
+            }
+        }
+        return std::nullopt;
+    }
+
     [[nodiscard]] bool create_device(VkPhysicalDevice candidate,
                                      uint32_t family,
                                      std::span<const VkExtensionProperties> extensions) {
@@ -1843,6 +1863,13 @@ private:
             return false;
         }
 
+#if defined(_WIN32)
+        if (!load_device(device_)) {
+            vkDestroyDevice(device_, nullptr);
+            device_ = VK_NULL_HANDLE;
+            return false;
+        }
+#endif
         physical_device_ = candidate;
         queue_family_index_ = family;
         incremental_present_supported_ = incremental;
@@ -4784,6 +4811,30 @@ private:
 };
 
 } // namespace
+
+#if defined(_WIN32)
+bool win32_vulkan_available() {
+    // A loader may be installed without any driver. Avoid creating a throwaway
+    // instance on every window selection. Attachment still checks the actual surface.
+    static const bool available = [] {
+        const auto entry = win32_vulkan_entry();
+        if (!entry) {
+            return false;
+        }
+        const auto enumerate = std::bit_cast<PFN_vkEnumerateInstanceExtensionProperties>(
+            entry(VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties"));
+        uint32_t count = 0;
+        if (!enumerate || enumerate(nullptr, &count, nullptr) != VK_SUCCESS || count == 0) {
+            return false;
+        }
+        std::vector<VkExtensionProperties> extensions(count);
+        return enumerate(nullptr, &count, extensions.data()) == VK_SUCCESS &&
+               has_extension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) &&
+               has_extension(extensions, VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+    }();
+    return available;
+}
+#endif
 
 std::unique_ptr<Renderer> create_vulkan_renderer() {
     return std::make_unique<VulkanRenderer>();
