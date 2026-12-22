@@ -2,6 +2,316 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.8.0] - 2026-12-23
+
+The eighth normal release of the NodalKit framework. 0.8.0 keeps the widget
+tree, layout system, theming, diagnostics, accessibility bridges, and platform
+integration of 0.7.3 and expands the control set for desktop and professional
+applications: validated forms, wrapping filters, shortcut recording,
+asynchronous file selection, date, time, and color pickers, a range slider,
+auto-complete, inline cell editing, a property inspector, and detachable dock
+panels join shared application undo history, file browsing, notification
+history, validated wizards, a dock manager, tree tables, code and rich text
+editors, and a keyboard-accessible chart view. Windows builds optionally load
+Vulkan at runtime without an import library, focus and widget mutations are
+reentrant-safe, and text, signal, property, settings, image, and clipboard edge
+cases are hardened.
+
+### Support Matrix for 0.8.0
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix. Optional Vulkan builds on request and loads the system
+    `vulkan-1.dll` at runtime.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan, Windows Vulkan, and macOS Metal remain
+    experimental and earlier in correctness confidence than the software
+    render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Added
+*   **Validated Form Fields:** `FormField` wraps a `TextField` with a wrapping
+    error label. A validator returns an empty string on success or a
+    user-facing message; incomplete edits are allowed, Enter or `validate()`
+    runs validation, errors then track corrections, and `validate_all()`
+    validates visible, enabled fields and focuses the first error. A unique
+    field name identifies the error label through accessibility relations.
+*   **Wrapping Layout:** `WrapLayout` and `WrapBox` pack natural-width children
+    into rows in tree order with column and row gaps in logical pixels,
+    height-for-width measurement, and margins and padding honored. Hidden
+    children are skipped unless they retain size when hidden.
+*   **Filter Chips:** `FilterChip` is a compact independently selectable check
+    box suited to a `WrapBox`. Space toggles the focused chip, and
+    `on_toggled()` reports each change for application filters.
+*   **Shortcut Recorder:** `ShortcutRecorder` records a single
+    `NativeMenuShortcut` before window shortcuts run through the new
+    `Widget::capture_key_event()` hook. Clicking or activating starts capture,
+    Escape cancels, Tab leaves the control, focus loss cancels, and a conflict
+    callback or unsupported key keeps capture active. Accepted combinations are
+    emitted through `on_recorded()` for the application to store and bind.
+*   **File Picker:** `FilePicker` combines an editable path field with an
+    asynchronous Browse button backed by the application file dialog or a
+    supplied chooser. Manual entry remains available without a backend, and
+    cancellation or a later manual edit preserves the typed path.
+*   **Date, Time, and Color Pickers:** `DatePicker` opens a modal Gregorian
+    month chooser with inclusive range checks, clear and cancel handling, and
+    an optional localized formatter (default `YYYY-MM-DD`). `TimePicker` edits
+    a wall-clock time with minute precision in 24-hour or 12-hour AM/PM
+    display, using zero-padded `SpinButton::set_minimum_digits()` fields.
+    `ColorPicker` extends `ColorWell` with a modal RGBA editor offering
+    swatches, channel sliders, hex input (`RRGGBB` or `RRGGBBAA`, optionally
+    prefixed by `#`), and live preview; Apply commits a valid changed color.
+*   **Range Slider:** `RangeSlider` provides two independently focusable
+    handles over a value interval. Tab traverses the endpoints, arrow keys step
+    by the configured value step (one percent of the range by default), Home
+    and End reach the limits allowed by the other handle, and pointer dragging
+    moves either endpoint; the handles may coincide. Reversed or non-finite
+    inputs are rejected.
+*   **AutoCompleteBox:** free-text editing with optional suggestions.
+    `set_items()` performs a local substring search with ASCII case folding;
+    `set_provider()` runs an asynchronous lookup on the UI thread and accepts a
+    completion from any thread through the event loop, discarding obsolete,
+    dismissed, duplicate, or detached results. Up and Down highlight
+    suggestions, Enter or a click accepts one, and unselected text remains a
+    valid submission. `on_suggestion_accepted()` distinguishes accepted
+    suggestions from `on_activate()` free text, and secure entries never issue
+    queries.
+*   **Inline Data Table Editing:** a `DataTableColumn` with a `commit` callback
+    becomes editable. The callback validates the draft and returns an error
+    string to keep the editor open or writes to the model and returns an empty
+    string. Double-click or F2 opens a cell, Ctrl+Left and Ctrl+Right choose a
+    column, Enter commits, Tab and Shift+Tab commit and move between editable
+    cells, and Escape or focus loss discards the draft. External model resets
+    cancel editing, and `StringListModel::set_item()` updates an existing row
+    with data-changed notification.
+*   **Property Grid:** `PropertyGrid` builds a grouped inspector in insertion
+    order by property group. Strings use text fields or a choice list,
+    booleans use switches, and doubles use spin buttons with finite bounds,
+    positive steps, and precision from zero to six digits. Keys must be unique
+    and nonempty, titles are required, and invalid or mismatched updates are
+    rejected. `on_changed()` fires once per actual programmatic or interactive
+    change.
+*   **Dock Panel:** `DockPanel` combines a document with a resizable,
+    detachable tool widget. The position selector moves the tool to any edge
+    or a separate floating window, the divider drags between ten and ninety
+    percent, and closing the floating window restores the previous edge.
+    Panels nest for multiple tools.
+*   **Searchable ComboBox:** `ComboBox::set_searchable(true)` opens the popup
+    with an inline search editor that filters choices by substring with ASCII
+    case folding. Selection indices always refer to the original list, Up and
+    Down highlight results, Enter or a click commits the original item index,
+    Escape first cancels input composition and then dismisses the popup, and
+    replacing the list clears the selection. Empty results show "No matches",
+    and the editor describes the match count and highlighted item to
+    accessibility.
+*   **Mixed Check Box State:** `CheckBox` supports
+    `CheckState::{Unchecked, Checked, Mixed}` through `set_check_state()`,
+    `check_state()`, and `on_check_state_changed()`. Activation promotes a
+    mixed box to checked, `is_checked()` is false for mixed, and the accessible
+    value reports `mixed`. `StateFlags::Mixed` is exposed as the AT-SPI
+    indeterminate state, the macOS mixed control state, and the Windows UI
+    Automation indeterminate toggle state with a toggle-state property change
+    event.
+*   **Table Sorting and Column Resizing:** `DataTableColumn` accepts an
+    optional `less(model, a, b)` comparison over source rows (reversed for
+    descending order, with ties preserving source order) instead of sorting by
+    displayed text; the trading terminal watchlist compares raw prices while
+    displaying formatted values. `DataTable::resize_column()` fixes a column
+    width above the minimum and disables expansion for it. With table focus,
+    Ctrl+Left and Ctrl+Right choose a column, Ctrl+Shift+Left and
+    Ctrl+Shift+Right resize it by eight logical pixels, and the active column
+    carries a focus ring and an accessible title and width description.
+*   **Tab Reordering:** `TabBar::move_tab()` moves a tab without detaching its
+    page. Tabs reorder by dragging a header onto another and with
+    Ctrl+Shift+Left and Ctrl+Shift+Right; `on_tab_moved()` reports the old and
+    new positions and the selected tab keeps its identity.
+*   **Disabled Dialog Responses:** `Dialog::set_response_enabled()` disables
+    every matching response button and its default key action. Disabled
+    buttons are skipped for initial focus, and Escape, Return, and Space leave
+    the dialog open; explicit `close()` still works.
+*   **Shared Undo Stack:** `UndoStack` keeps a UI-thread command history of
+    labeled apply and revert callbacks. `push()` applies immediately and
+    discards the redo branch on success, retaining it when the command fails or
+    throws before changing the document; recursive commands are rejected. The
+    default limit is 100 commands, and `undo_label()`, `redo_label()`, and
+    `on_changed()` support action state refresh. Editors keep their own text
+    histories.
+*   **File Browser and Breadcrumb Bar:** `FileBrowser` lists a directory
+    synchronously with folders first, navigates into folders, emits
+    `on_file_activated()` for files, and supports Up and Refresh. Errors keep
+    the previous listing visible and are reported through `error()` as an
+    `std::error_code`; directory changes emit `on_directory_changed()`.
+    `BreadcrumbBar` maps each
+    filesystem ancestor to a path, treats a drive or UNC root as one segment,
+    and emits `on_location_requested()` for standalone navigation.
+*   **Notification Center:** `NotificationCenter` displays bounded history
+    newest first, dropping the oldest message at capacity (default 100). It
+    reports unread counts, marks messages read to reveal Dismiss, supports
+    dismiss, mark-all-read, and clear, and persists history to `Settings` with
+    `save_history()` and `restore_history()`; malformed records leave the
+    control unchanged.
+*   **Wizard:** `Wizard` presents ordered steps with back, next, and finish
+    actions. A step validator returns a message to block progress or an empty
+    string to advance; Back preserves field values, Next gates forward
+    navigation, and Finish validates the last step and emits `on_finished()`
+    once per run. `restart()` returns to the first step and resets completion
+    without clearing application fields.
+*   **Dock Manager:** `DockManager` wraps a document with nested `DockPanel`
+    tools registered innermost to outermost under unique stable keys. Panels
+    can be docked to any edge or floated, and `save_layout()` and
+    `restore_layout()` persist edges, floating state, and tool fractions
+    through `Settings`. Restoring requires the same registered panels,
+    validates before changing the layout, and rejects partial or malformed
+    records.
+*   **Tree Table:** `TreeTable` presents sortable columns over the visible
+    nodes of a `TreeModel`, with the first column drawing indentation and
+    expansion. Clicking a heading sorts sibling groups while keeping each
+    subtree together; Right expands or enters a node, Left collapses or moves
+    to the parent, and Enter toggles a branch or emits `on_node_activated()`
+    for leaves. `node_at()` maps sorted display rows to node IDs, and
+    collapsing a selected descendant selects the visible ancestor.
+*   **Code Editor:** `CodeEditor` shares the multiline editor's selection,
+    scrolling, input method, and undo history. It shows original line numbers,
+    folds and unfolds brace blocks with F9 or a click on an opening brace's line
+    number, expands folds on editing, and preserves the source and accessible
+    text. Line-local C++ highlighting colors keywords, literals, numbers, and
+    comments; block comments and raw strings spanning lines can affect brace
+    matching.
+*   **Rich Text Editor:** `RichTextEditor` adds undoable inline bold, italic,
+    and underline to multiline editing through Ctrl or Command plus B, I, or
+    U. `toggle_format()` operates on half-open UTF-8 byte ranges at grapheme
+    boundaries, rejects empty or split ranges, and toggles only the requested
+    style. `text()` and the clipboard carry plain text; formatting stays in the
+    editor.
+*   **Chart View:** `ChartView` displays one series of labeled finite values as
+    line, bar, area, or pie charts. Clicking a point, bar, or slice or pressing
+    Left, Right, Home, and End inspects a value, and the accessible value
+    includes the selected label and number. Pie data requires nonnegative
+    slices with a positive total unless empty; an invalid update returns false
+    and leaves the previous chart intact.
+*   **Windows Vulkan Runtime Loading:** a Vulkan-enabled Windows build loads the
+    system `vulkan-1.dll` on demand with per-renderer dispatch tables and
+    resolves entry points at runtime, so no import library, Vulkan SDK, or
+    Vulkan link and include flags reach downstream consumers or `nodalkit.pc`.
+    Missing loaders, drivers, or entry points leave new windows on the software
+    renderer instead of preventing startup. D3D11 remains the default, and
+    `NK_RENDERER_BACKEND=vulkan` selects Vulkan explicitly.
+*   **Windows Renderer Benchmarks:** the Windows build adds the
+    `nk_windows_renderer_benchmark` tool and the `windows-renderers` Meson
+    benchmark suite, running D3D11, D3D12, and optionally Vulkan across text,
+    scroll, localized-redraw, and resize workloads in separate processes. Each
+    run reports median and p95 CPU frame time through presentation submission,
+    peak working set, and fallback frame count after warm-up frames.
+*   **AT-SPI Text Attributes:** the AT-SPI text interface implements
+    `GetAttributeRun`, returning an empty attribute dictionary across the full
+    character range so Orca can walk plain text for language runs.
+*   **Examples and Documentation:** the `desktop_controls` example and the
+    shared `desktop_gallery` appear as a Settings page on the Linux showcase
+    and under Desktop controls on Windows and macOS, documented in the new
+    Desktop controls reference. The `professional_controls` example
+    demonstrates editors, charts, tree tables, dock layouts, notifications, and
+    shared undo; its `--smoke-test` mode writes twelve PPM screenshots and the
+    new Professional controls reference documents the behavior. The
+    `process_launch` example launches an absolute executable path directly
+    without a command shell, quotes Windows arguments for the C runtime, and
+    gains a `--headless` check that verifies child startup and exit.
+
+### Changed
+*   **Vulkan Build Option:** Meson gains `-Dvulkan=auto|enabled|disabled` for
+    Linux and Windows. `auto` builds the renderer when prerequisites are
+    present, `enabled` requires them, and `disabled` skips detection and shader
+    compilation. Windows builds find Vulkan headers through `VULKAN_SDK` and
+    `glslangValidator` on `PATH` or in the SDK, and enabling Vulkan keeps
+    D3D11 as the default backend.
+*   **Windows Vulkan CI:** a hosted `windows-vulkan` job installs a pinned
+    Vulkan SDK, builds with `-Dvulkan=enabled`, runs startup fallback tests
+    without a loader or driver, and verifies the application import table and
+    `nodalkit.pc` carry no Vulkan dependency. A manual `windows_vulkan_gpu`
+    workflow dispatch runs hardware validation on a self-hosted runner with
+    validation layers, and the regular Windows build lane now configures
+    `-Dvulkan=disabled`.
+*   **Window Implementation:** `src/platform/window.cpp` is split into
+    `window_focus.cpp`, `window_frame.cpp`, `window_input.cpp`,
+    `window_inspector.cpp`, `window_overlay.cpp`, and shared `window_impl.h`
+    state as part of the reentrancy hardening.
+*   **AT-SPI Live Check:** `tools/atspi_live_check.sh` waits for the
+    accessibility bus to own its name before presenting the first window on an
+    existing compositor, and the live check verifies the button reports focus,
+    focus transfers from the button to the entry, and fresh cache queries
+    confirm the transfer.
+*   **Documentation:** the platform support reference and Windows support
+    matrix document the Vulkan build option, runtime-loaded Windows driver,
+    software fallback, startup fault tests, validation commands, GPU CI lane,
+    and renderer benchmarks. The installed-SDK how-to states that Windows
+    consumers need no Vulkan SDK, and the external-process how-to documents
+    direct spawning, argument quoting, and the headless example check.
+*   **Test Coverage:** new `desktop_controls`, `advanced_controls`, and
+    `professional_controls` suites cover the new controls, models, input,
+    accessibility, persistence, and fractional-scale rendering, with the shared
+    gallery exercised from the test binary. The public API audit and installed
+    SDK smoke check include the new headers and symbols. Existing suites add
+    nested property and signal cases, settings parsing cases, secure text
+    alignment, image relayout, widget and window reentrancy, drag-drop
+    teardown, clipboard retry, mixed accessibility state, and Windows Vulkan
+    fault injection across loader, driver, dispatch, submission, recording,
+    fence reset, and device-loss failures. The `process_launch` headless check
+    is registered as a test.
+*   **C++ ABI:** `Widget` gained the virtual `capture_key_event()` hook,
+    `StateFlags` gained `Mixed`, `CheckBox` gained its check-state API, and
+    `DataTableColumn` gained `less` and `commit` members. Rebuild the library
+    and all C++ consumers together: the virtual table and aggregate layout
+    changed.
+
+### Fixed
+*   **Initial Property Bindings:** `Property::bind_to()` and
+    `bind_bidirectional()` now subscribe before applying the source's initial
+    notification, so a listener that mutates the source during that initial
+    update is observed instead of leaving the target stale.
+*   **Signal Delivery:** emitting a signal snapshots `std::string_view` payloads
+    for the duration of delivery, so nested edits cannot alter a later
+    listener's view, and keeps the sender and payload temporaries alive until
+    all local slots finish even when a listener releases the final reference to
+    the sender. `TextField` queues its text redraw before emitting
+    `on_text_changed()`.
+*   **Focus and Widget Reentrancy:** visibility and sensitivity setters,
+    child insertion, replacement, removal, and clearing, host-window changes,
+    and host-window notices keep widgets alive and commit structural state
+    before user callbacks run. A nested single-child setter wins over an outer
+    replacement, clearing removes only the original children, host changes
+    update the whole subtree before notifying and purge old-window dirty
+    entries with revision checks, and controllers reject null, pre-attached, or
+    duplicate attachments with `std::invalid_argument`. Focus loss and dialog
+    dismissal can adopt a new root, replace siblings, present another dialog,
+    or destroy the window without dangling state, and `Dialog::present()` and
+    `close()` tolerate reentrant callbacks during overlay transitions.
+*   **Secure Text Field Masking:** hit testing maps clicks against the painted
+    bullet glyphs back to committed byte offsets and snaps to grapheme
+    boundaries, so caret placement and selection follow the visible mask across
+    scrolling and never split combined or multibyte characters. Toggling secure
+    entry keeps the caret visible, and a secure `SearchField` retains the base
+    editor's masked accessible value instead of exposing the query.
+*   **Settings Lists:** a single empty string list element now round-trips
+    distinctly from an empty list using an unambiguous lone percent marker.
+*   **Settings Numbers:** `get_int()` and `get_double()` reject trailing bytes
+    after the parsed number, and window geometry parses each component with
+    `std::from_chars`, rejecting overflow and trailing data instead of
+    truncating.
+*   **Image View Layout:** `ImageView` queues layout when a pixel update changes
+    the natural image size as measured with theme minimums, while pixel-only
+    updates keep the localized redraw and damage path.
+*   **Windows Clipboard Publishing:** `OpenClipboard` is briefly retried around
+    concurrent clipboard readers without waiting on a lock owned by the UI
+    thread, so a copy that races a listener's short read still publishes after
+    the reader releases the clipboard.
+
 ## [0.7.3] - 2026-12-13
 
 The eighth patch release of the NodalKit framework. 0.7.3 keeps the widget
