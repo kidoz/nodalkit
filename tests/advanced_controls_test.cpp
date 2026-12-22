@@ -11,6 +11,7 @@
 #include <nk/style/theme.h>
 #include <nk/widgets/auto_complete_box.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/dock_panel.h>
 #include <nk/widgets/preferences.h>
 #include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
@@ -200,5 +201,38 @@ TEST_CASE("Property editors preserve types and report actual changes once") {
     grid.reset();
     row->set_active(true);
     CHECK(changes == 3);
+}
+
+TEST_CASE("Docked tools keep identity, size and edge across window close") {
+    Window host;
+    auto document = DataTable::create();
+    auto grid = PropertyGrid::create();
+    auto dock = DockPanel::create("Tools", document, grid);
+    host.set_child(dock);
+    int moves = 0;
+    (void)dock->on_placement_changed().connect([&](DockPlacement) { ++moves; });
+    dock->set_tool_fraction(.25F);
+    for (auto p :
+         {DockPlacement::Left, DockPlacement::Top, DockPlacement::Bottom, DockPlacement::Right}) {
+        dock->set_placement(p);
+        dock->allocate({0, 0, 480, 400});
+        CHECK(dock->tool_fraction() == .25F);
+        if (p == DockPlacement::Top) {
+            CHECK(document->allocation().y > 90);
+        }
+        if (p == DockPlacement::Left) {
+            CHECK(document->allocation().x > 110);
+        }
+        auto* parent = grid->parent();
+        dock->set_placement(DockPlacement::Floating);
+        dock->allocate({0, 0, 480, 400});
+        CHECK(document->allocation().width == 480);
+        REQUIRE(dock->floating_window());
+        dock->floating_window()->request_close();
+        CHECK_FALSE(dock->floating_window());
+        CHECK(dock->placement() == p);
+        CHECK(grid->parent() == parent);
+    }
+    CHECK(moves == 12);
 }
 } // namespace
