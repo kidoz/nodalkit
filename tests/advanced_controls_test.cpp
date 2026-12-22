@@ -1,3 +1,4 @@
+#include "../examples/desktop_gallery.h"
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -234,5 +235,105 @@ TEST_CASE("Docked tools keep identity, size and edge across window close") {
         CHECK(grid->parent() == parent);
     }
     CHECK(moves == 12);
+}
+
+TEST_CASE("Gallery stacks a narrow inspector and preserves edits when moving it") {
+    std::weak_ptr<DataTable> table;
+    std::weak_ptr<ComboBox> owners;
+    {
+        Window host;
+        DesktopGallery gallery;
+        table = gallery.documents;
+        owners = gallery.people;
+        host.set_child(gallery.tabs);
+        gallery.tabs->set_selected_index(2);
+        gallery.tabs->allocate({0, 0, 420, 600});
+        CHECK(gallery.dock->placement() == DockPlacement::Bottom);
+        CHECK(gallery.documents->allocation().width > 350);
+        gallery.search->grab_focus();
+        gallery.search->set_text("design");
+        REQUIRE(gallery.search->suggestions().size() == 2);
+        REQUIRE(gallery.search->accept(1));
+        REQUIRE(gallery.documents->is_editing());
+        CHECK(gallery.documents->selection_model()->current_row() == 1);
+        host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "New title"});
+        host.dispatch_key_event(key(KeyCode::Return));
+        REQUIRE_FALSE(gallery.documents->is_editing());
+        gallery.tabs->allocate({0, 0, 760, 540});
+        CHECK(gallery.dock->placement() == DockPlacement::Right);
+        CHECK(gallery.documents->model()->display_text(1) == "New title");
+        auto a = gallery.documents->allocation();
+        host.dispatch_mouse_event({.type = MouseEvent::Type::Press,
+                                   .x = a.x + 18,
+                                   .y = a.y + 42,
+                                   .button = 1,
+                                   .click_count = 2});
+        REQUIRE(gallery.documents->is_editing());
+        host.dispatch_key_event(key(KeyCode::Escape));
+        gallery.search->grab_focus();
+        gallery.search->set_text("New");
+        REQUIRE(gallery.search->suggestions().size() == 1);
+        CHECK(gallery.search->suggestions()[0] == "New title");
+    }
+    CHECK(table.expired());
+    CHECK(owners.expired());
+}
+
+using Pixel = std::array<uint8_t, 4>;
+
+auto render(Widget& widget, int scale) {
+    SnapshotContext ctx;
+    widget.snapshot(ctx);
+    auto root = ctx.take_root();
+    SoftwareRenderer renderer;
+    renderer.begin_frame({160, 128}, static_cast<float>(scale));
+    renderer.render(*root);
+    renderer.end_frame();
+    std::vector<uint8_t> pixels(renderer.pixel_data(),
+                                renderer.pixel_data() + 160 * 128 * 4 * scale * scale);
+    return [pixels = std::move(pixels), scale](int x, int y) {
+        const auto i = (y * 160 * scale + x) * scale * 4;
+        return Pixel{pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]};
+    };
+}
+
+TEST_CASE("Narrow controls retain track and suggestion contrast at both pixel scales") {
+    struct Restore {
+        std::shared_ptr<Theme> previous = Theme::active();
+
+        ~Restore() { Theme::set_active(previous); }
+    } restore;
+
+    Pixel light{};
+    for (bool dark : {false, true}) {
+        Theme::set_active(dark ? Theme::make_dark() : Theme::make_light());
+        Window host;
+        auto box = AutoCompleteBox::create();
+        host.set_child(box);
+        box->allocate({4, 4, 152, 32});
+        box->grab_focus();
+        box->set_items({"One", "Only"});
+        box->set_text("On");
+        host.dispatch_key_event(key(KeyCode::Down));
+        auto slider = RangeSlider::create(0, 100);
+        slider->set_values(35, 65);
+        slider->allocate({4, 4, 152, 32});
+        for (int scale : {1, 2}) {
+            CAPTURE(dark, scale);
+            auto track = render(*slider, scale);
+            CHECK(track(80, 20) != track(25, 20));
+            CHECK(track(25, 20) == track(135, 20));
+            CHECK(track(25, 20)[3] == 255);
+            auto popup = render(*box, scale);
+            CHECK(popup(129, 55) != popup(129, 87));
+            CHECK(popup(129, 87)[3] == 255);
+            CHECK(popup(159, 87) == Pixel{255, 255, 255, 255});
+            if (!dark) {
+                light = popup(129, 87);
+            } else {
+                CHECK(light != popup(129, 87));
+            }
+        }
+    }
 }
 } // namespace

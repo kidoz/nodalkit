@@ -3,6 +3,7 @@
 
 #include "showcase_app.h"
 
+#include "../desktop_gallery.h"
 #include "showcase_pattern.h"
 #include "showcase_profile.h"
 #include "showcase_widgets.h"
@@ -956,6 +957,8 @@ int run_showcase(int argc, char** argv) {
         actions_card = SurfacePanel::card(actions_content);
     }
 
+    DesktopGallery gallery;
+    auto gallery_stage = InsetStage::create(gallery.tabs, 460, 510, 0, false);
     if (is_linux_wayland) {
         auto commands_content = Box::vertical(profile.preview_section_spacing);
         auto commands_title = SectionTitle::create("Commands");
@@ -1054,6 +1057,8 @@ int run_showcase(int argc, char** argv) {
         auto settings_content = Box::vertical(profile.section_spacing);
         settings_content->append(SectionTitle::create("Settings"));
         settings_content->append(settings_page);
+        settings_content->append(SectionTitle::create("Desktop controls"));
+        settings_content->append(gallery_stage);
 
         const std::vector<std::string> category_titles = {"Controls",
                                                           "Models & Views",
@@ -1250,6 +1255,8 @@ int run_showcase(int argc, char** argv) {
             body_content->append(hero_banner);
         }
         body_content->append(content_row);
+        body_content->append(SectionTitle::create("Desktop controls"));
+        body_content->append(gallery_stage);
         auto page_bottom_spacer = InsetStage::create(Spacer::create(),
                                                      profile.page_bottom_spacer_height,
                                                      profile.page_bottom_spacer_height,

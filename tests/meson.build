@@ -317,6 +317,7 @@ if host_system == 'darwin'
     test_macos_accessibility = executable('test_macos_accessibility',
         'macos_accessibility_test.mm',
         '../examples/showcase/showcase_app.cpp',
+        '../examples/desktop_gallery.cpp',
         '../examples/showcase/showcase_pattern.cpp',
         '../examples/showcase/showcase_profile.cpp',
         dependencies : [nk_dep, catch2_test_dep, cocoa_dep],
@@ -329,3 +330,9 @@ test_desktop_controls = executable('test_desktop_controls', 'desktop_controls_te
     dependencies : [nk_dep, catch2_test_dep],
 )
 test('desktop_controls', test_desktop_controls)
+test_advanced_controls = executable('test_advanced_controls',
+    'advanced_controls_test.cpp',
+    '../examples/desktop_gallery.cpp',
+    dependencies : [nk_dep, catch2_test_dep],
+)
+test('advanced_controls', test_advanced_controls)

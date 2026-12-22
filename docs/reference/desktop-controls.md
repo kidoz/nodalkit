@@ -3,6 +3,60 @@
 The [desktop controls example](../../examples/desktop_controls.cpp) shows these
 controls together. Build it with `meson compile -C buildDir desktop_controls`
 and run `buildDir/examples/desktop_controls` (add `.exe` on Windows).
+The [same gallery](../../examples/desktop_gallery.cpp) appears in **Settings**
+on the Linux showcase and under **Desktop controls** below the main content on
+Windows and macOS. Select **Workspace** to try the inspector and edit a document.
+The example keeps changes in memory.
+
+## Workspace
+
+### Search suggestions
+
+[AutoCompleteBox](../../include/nk/widgets/auto_complete_box.h) accepts free text.
+`set_items()` uses a local substring search with ASCII case folding. For a remote
+or indexed search, call `set_provider(loop, provider)`. A focused, editable field
+calls the provider on the UI thread with a nonempty query and a completion
+function. Start the lookup, return promptly and call the completion once with a
+vector of strings from any thread. Keep the event loop alive while searching.
+A later query, Escape, loss of focus or widget destruction invalidates late replies.
+Secure entries do not issue queries.
+
+Up and Down highlight suggestions. Enter accepts the highlighted suggestion or
+submits the current text if none is highlighted. Clicking an option also accepts
+it. Listen to `on_suggestion_accepted()` for accepted suggestions and
+`on_activate()` for free text.
+
+### Cell editing
+
+A [DataTable](../../include/nk/widgets/data_table.h) column becomes editable when
+its `commit` callback is set. The callback receives the attached model, its row
+index and a draft string view. Validate before writing. Return an error string
+to keep the draft open, or update the model and return an empty string.
+[StringListModel::set_item()](../../include/nk/model/abstract_list_model.h)
+notifies listeners when an existing string changes. Copy the draft if it must
+outlive the callback.
+
+Double-click a cell or use Ctrl+Left and Ctrl+Right to choose a column and F2
+to edit. Enter commits. Tab and Shift+Tab commit and move between editable cells
+in display order. Escape and loss of focus discard the draft. An external model
+reset cancels the editor so it cannot write to a different source row.
+
+### Property inspector and docking
+
+[PropertyGrid](../../include/nk/widgets/property_grid.h) groups properties by
+their `group` string in insertion order. Each property needs a unique nonempty
+key and a title. Strings use text fields or a list of choices, booleans use
+switches and doubles use spin buttons. A numeric range needs finite bounds and
+a positive finite step. Precision is 0 to 6 digits. `value(key)` returns an
+empty optional for a missing key. `set_value()` rejects incompatible values.
+`on_changed()` reports the key and value for each actual change.
+
+[DockPanel](../../include/nk/widgets/dock_panel.h) takes a title, a document and
+a tool widget. Both widgets must be detached. The position selector moves the
+tool to any edge or a separate window. Drag the divider to resize. Closing the
+tool window restores the previous edge. Nest panels for multiple tools.
+The example moves the inspector below the document at widths up to 700 logical
+pixels.
 
 ## Filters and lists
 

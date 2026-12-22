@@ -10,7 +10,7 @@ executable('counter',
 
 executable('shared_actions', 'shared_actions.cpp', dependencies : nk_dep)
 
-executable('desktop_controls', 'desktop_controls.cpp', dependencies : nk_dep)
+executable('desktop_controls', 'desktop_controls.cpp', 'desktop_gallery.cpp', dependencies : nk_dep)
 
 executable('search_input',
     'search_input.cpp',
@@ -41,6 +41,7 @@ executable('showcase',
     [
         'showcase/main.cpp',
         'showcase/showcase_app.cpp',
+        'desktop_gallery.cpp',
         'showcase/showcase_pattern.cpp',
         'showcase/showcase_profile.cpp',
     ],
