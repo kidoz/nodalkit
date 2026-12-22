@@ -139,6 +139,8 @@ def main():
 
     Atspi.Component.grab_focus(button)
     pump(0.3)
+    button.clear_cache()
+    check(button.get_state_set().contains(Atspi.StateType.FOCUSED), "the button reports focus")
     events.clear()
     Atspi.Component.grab_focus(entry)
     pump(1.5)
@@ -146,6 +148,12 @@ def main():
               e.source.get_role() == Atspi.Role.ENTRY for e in events),
           "focusing the entry announces focused=1 on it")
     check(entry.get_state_set().contains(Atspi.StateType.FOCUSED), "the entry reports focus")
+
+    entry.clear_cache()
+    button.clear_cache()
+    check(entry.get_state_set().contains(Atspi.StateType.FOCUSED) and
+          not button.get_state_set().contains(Atspi.StateType.FOCUSED),
+          "fresh state queries confirm focus transferred from button to entry")
 
     events.clear()
     check(Atspi.Action.do_action(button, 0), "the button's default action is accepted")

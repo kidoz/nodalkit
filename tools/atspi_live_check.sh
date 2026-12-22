@@ -47,6 +47,27 @@ if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
     sleep 2
 fi
 
+# The backend requests the address at startup. Wait for the launcher to own
+# the bus name before presenting the first window on an existing compositor.
+python3 - <<'PY'
+import time
+from gi.repository import Gio, GLib
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+for attempt in range(50):
+    try:
+        address, = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
+                                 "GetAddress", None, GLib.VariantType.new("(s)"),
+                                 Gio.DBusCallFlags.NO_AUTO_START, 1000).unpack()
+        if address:
+            break
+    except GLib.Error:
+        pass
+    time.sleep(0.1)
+else:
+    raise SystemExit("Accessibility bus did not become ready")
+PY
+
 "$app_binary" &
 pids+=($!)
 
