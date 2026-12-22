@@ -198,14 +198,21 @@ void Dialog::present(Window& parent) {
         return;
     }
 
-    if (impl_->presented && host_window() != nullptr) {
+    auto keep_alive = shared_from_this();
+    if (is_presented()) {
         host_window()->dismiss_overlay(*this);
+        if (is_presented()) {
+            return;
+        }
     }
 
     require_detached();
     impl_->presented = true;
     impl_->backdrop_dirty = true;
-    parent.show_overlay(shared_from_this(), true);
+    parent.show_overlay(keep_alive, true);
+    if (!is_presented() || host_window() != &parent) {
+        return;
+    }
 
     // Move focus into the dialog so keyboard and assistive-technology users
     // land on it; the window restores the previous focus when it closes.
@@ -241,11 +248,12 @@ void Dialog::close(DialogResponse response) {
         }
     }
     impl_->custom_id_from_button = false;
-    if (impl_->presented && host_window() != nullptr) {
+    const bool was_presented = is_presented();
+    impl_->presented = false;
+    if (was_presented) {
         impl_->backdrop_dirty = true;
         host_window()->dismiss_overlay(*this);
     }
-    impl_->presented = false;
     impl_->on_response.emit(response);
 }
 

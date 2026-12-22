@@ -212,3 +212,19 @@ TEST_CASE("Drop dispatch tolerates a target removing itself during drag enter", 
     (void)enter;
     (void)drop;
 }
+
+TEST_CASE("A drag enter callback can destroy its window", "[drag-drop][lifetime]") {
+    auto window = std::make_unique<nk::Window>();
+    auto target = DropProbeWidget::create();
+    window->set_child(target);
+    target->allocate({0, 0, 200, 100});
+    nk::ScopedConnection enter(
+        target->on_drag_enter().connect([&](nk::DragDropEvent&) { window.reset(); }));
+    const auto payload = std::make_shared<nk::DragPayload>(nk::DragPayload::from_text("sample"));
+    const auto result = window->dispatch_drag_drop_event({.type = nk::DragDropEventType::Drop,
+                                                          .position = {10, 10},
+                                                          .payload = payload,
+                                                          .external = true});
+    CHECK_FALSE(window);
+    CHECK(result == nk::DragOperation::None);
+}

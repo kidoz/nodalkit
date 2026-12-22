@@ -242,6 +242,8 @@ public:
 
     // --- Controllers ---
 
+    /// Attach an unowned controller. Null and already attached controllers
+    /// (including duplicate attachments) throw std::invalid_argument.
     void add_controller(std::shared_ptr<EventController> controller);
 
     // --- Signals ---

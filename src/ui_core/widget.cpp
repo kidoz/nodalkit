@@ -17,6 +17,7 @@
 #include <nk/text/text_shaper.h>
 #include <nk/ui_core/widget.h>
 #include <stdexcept>
+#include <utility>
 
 namespace nk {
 
@@ -98,6 +99,7 @@ struct Widget::Impl {
     uint8_t horizontal_stretch = 0;
     uint8_t vertical_stretch = 0;
     Window* host_window = nullptr;
+    uint64_t host_revision = 0;
     std::unique_ptr<Accessible> accessible;
     WidgetHotspotCounters debug_hotspot_counters;
     bool debug_pending_redraw = false;
@@ -152,6 +154,7 @@ bool Widget::is_visible() const {
 
 void Widget::set_visible(bool visible) {
     if (impl_->visible != visible) {
+        const auto keep_alive = weak_from_this().lock();
         impl_->visible = visible;
         if (visible) {
             impl_->on_map.emit();
@@ -173,6 +176,7 @@ bool Widget::is_sensitive() const {
 
 void Widget::set_sensitive(bool sensitive) {
     if (impl_->sensitive != sensitive) {
+        const auto keep_alive = weak_from_this().lock();
         impl_->sensitive = sensitive;
         if (!sensitive) {
             set_state_flag(StateFlags::Disabled, true);
@@ -693,8 +697,11 @@ void Widget::queue_layout() {
 // --- Controllers ---
 
 void Widget::add_controller(std::shared_ptr<EventController> controller) {
+    if (!controller || controller->widget()) {
+        throw std::invalid_argument("Controller must be non-null and detached");
+    }
+    impl_->controllers.push_back(controller);
     controller->set_widget(this);
-    impl_->controllers.push_back(std::move(controller));
 }
 
 void Widget::dispatch_pointer_controllers(const MouseEvent& event) {
@@ -832,21 +839,18 @@ void Widget::validate_child(const std::shared_ptr<Widget>& child) const {
 }
 
 void Widget::append_child(std::shared_ptr<Widget> child) {
-    validate_child(child);
-    child->impl_->parent = this;
-    child->set_host_window(impl_->host_window);
-    impl_->children.push_back(std::move(child));
-    queue_layout();
+    insert_child(impl_->children.size(), std::move(child));
 }
 
 void Widget::insert_child(std::size_t index, std::shared_ptr<Widget> child) {
     validate_child(child);
+    auto& children = impl_->children;
+    const auto pos =
+        children.begin() + static_cast<std::ptrdiff_t>(std::min(index, children.size()));
+    children.insert(pos, child);
     child->impl_->parent = this;
-    child->set_host_window(impl_->host_window);
-    auto pos = impl_->children.begin() +
-               static_cast<std::ptrdiff_t>(std::min(index, impl_->children.size()));
-    impl_->children.insert(pos, std::move(child));
     queue_layout();
+    child->set_host_window(impl_->host_window);
 }
 
 void Widget::replace_child(std::shared_ptr<Widget>& slot,
@@ -855,61 +859,93 @@ void Widget::replace_child(std::shared_ptr<Widget>& slot,
     if (slot == child) {
         return;
     }
+    const auto keep_alive = weak_from_this().lock();
+    if (child) {
+        validate_child(child);
+    }
+    // A nested setter must see the new slot and must not be overwritten on return.
+    auto old = std::exchange(slot, child);
     if (child) {
         insert_child(index.value_or(impl_->children.size()), child);
     }
-    if (slot) {
-        remove_child(*slot);
+    if (old) {
+        remove_child(*old);
     }
-    slot = std::move(child);
 }
 
 void Widget::remove_child(Widget& child) {
-    auto& c = impl_->children;
-    auto it = std::find_if(c.begin(), c.end(), [&](const auto& p) { return p.get() == &child; });
-    if (it != c.end()) {
-        if ((*it)->impl_->host_window != nullptr) {
-            (*it)->impl_->host_window->handle_widget_detached(*(*it));
-        }
-        (*it)->set_host_window(nullptr);
-        (*it)->impl_->parent = nullptr;
-        c.erase(it);
-        queue_layout();
+    auto& children = impl_->children;
+    const auto it = std::find_if(
+        children.rbegin(), children.rend(), [&](const auto& item) { return item.get() == &child; });
+    if (it == children.rend()) {
+        return;
     }
+    auto outgoing = std::move(*it);
+    children.erase(std::prev(it.base()));
+    outgoing->impl_->parent = nullptr;
+    queue_layout();
+    outgoing->set_host_window(nullptr);
 }
 
 void Widget::clear_children() {
-    for (auto& ch : impl_->children) {
-        if (ch->impl_->host_window != nullptr) {
-            ch->impl_->host_window->handle_widget_detached(*ch);
+    // Only remove the original children. A listener may add or remove siblings.
+    const auto keep_alive = weak_from_this().lock();
+    const auto children = impl_->children;
+    for (auto it = children.rbegin(); it != children.rend(); ++it) {
+        if ((*it)->parent() == this) {
+            remove_child(**it);
         }
-        ch->set_host_window(nullptr);
-        ch->impl_->parent = nullptr;
     }
-    impl_->children.clear();
-    queue_layout();
 }
 
 void Widget::set_host_window(Window* window) {
-    if (window == nullptr && impl_->host_window != nullptr) {
-        impl_->host_window->handle_widget_detached(*this);
+    auto* previous = impl_->host_window;
+    if (previous == window) {
+        return;
     }
-    const bool changed = impl_->host_window != window;
-    impl_->host_window = window;
-    if (changed) {
-        on_host_window_changed(window);
+
+    // Change the whole subtree before notifying user code. No old host pointer
+    // may remain in a descendant if a focus or host listener destroys the window.
+    struct Notice {
+        std::shared_ptr<Widget> widget;
+        uint64_t revision;
+    };
+
+    std::vector<Notice> notices;
+    const auto collect = [&](auto&& self, Widget& node) -> void {
+        notices.push_back({node.shared_from_this(), node.impl_->host_revision + 1});
+        for (const auto& child : node.impl_->children) {
+            self(self, *child);
+        }
+    };
+    collect(collect, *this);
+    for (const auto& [widget, revision] : notices) {
+        if (previous) {
+            previous->purge_dirty_widget(*widget);
+        }
+        widget->impl_->host_window = window;
+        widget->impl_->host_revision = revision;
     }
-    for (auto& child : impl_->children) {
-        if (child) {
-            child->set_host_window(window);
+    if (previous) {
+        previous->handle_widget_detached(*this);
+    }
+    for (const auto& [widget, revision] : notices) {
+        if (widget->impl_->host_revision == revision) {
+            widget->on_host_window_changed(window);
         }
     }
 }
 
 void Widget::dispatch_host_window_notice() {
+    const auto keep_alive = shared_from_this();
+    const auto revision = impl_->host_revision;
+    const auto children = impl_->children;
     on_host_window_changed(impl_->host_window);
-    for (auto& child : impl_->children) {
-        if (child) {
+    for (const auto& child : children) {
+        if (impl_->host_revision != revision) {
+            return;
+        }
+        if (child->parent() == this) {
             child->dispatch_host_window_notice();
         }
     }

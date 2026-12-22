@@ -288,10 +288,12 @@ private:
                                                                              Rect content_area);
     [[nodiscard]] bool accepts_input(const Widget* widget) const;
     void focus_widget(Widget* widget, bool reveal = true);
+    void advance_focus(bool reverse);
     void restore_focus_or_first(const std::weak_ptr<Widget>& previous);
     [[nodiscard]] bool dispatch_shortcut(const KeyEvent& event);
     void handle_widget_state_change(Widget& widget);
     void handle_widget_detached(Widget& widget);
+    void clear_subtree_input(Widget& widget);
     void purge_dirty_widget(Widget& widget);
     void note_widget_redraw_request(Widget& widget);
     void note_widget_layout_request(Widget& widget);

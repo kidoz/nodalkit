@@ -3,6 +3,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <limits>
+#include <nk/controllers/event_controller.h>
 #include <nk/platform/events.h>
 #include <nk/platform/window.h>
 #include <nk/widgets/box.h>
@@ -11,6 +12,7 @@
 #include <nk/widgets/dialog.h>
 #include <nk/widgets/overlay_split_view.h>
 #include <nk/widgets/scroll_area.h>
+#include <nk/widgets/text_field.h>
 #include <stdexcept>
 
 namespace {
@@ -228,4 +230,190 @@ TEST_CASE("Single-child replacements preserve ownership on rejection", "[box][li
     verify(nk::OverlaySplitView::create(),
            &nk::OverlaySplitView::set_sidebar,
            &nk::OverlaySplitView::sidebar);
+}
+
+TEST_CASE("Focus listeners can adopt a proposed root or replace it again", "[box][lifetime]") {
+    nk::Window window;
+    auto first = nk::TextField::create();
+    auto proposed = nk::Box::create();
+    auto other = nk::Box::create();
+    auto controller = std::make_shared<nk::FocusController>();
+    first->add_controller(controller);
+    window.set_child(first);
+    first->grab_focus();
+
+    SECTION("adoption by another parent wins") {
+        nk::ScopedConnection blur(
+            controller->on_focus_out().connect([&] { other->append(proposed); }));
+        window.set_child(proposed);
+        CHECK(window.child() == nullptr);
+        CHECK(proposed->parent() == other.get());
+        other->remove(*proposed);
+        CHECK_NOTHROW(window.set_child(proposed));
+    }
+    SECTION("an explicit clear supersedes the pending replacement") {
+        nk::ScopedConnection blur(
+            controller->on_focus_out().connect([&] { window.set_child(nullptr); }));
+        window.set_child(proposed);
+        CHECK(window.child() == nullptr);
+        CHECK_NOTHROW(other->append(proposed));
+    }
+    SECTION("a nested replacement can also clear the root") {
+        nk::ScopedConnection blur(controller->on_focus_out().connect([&] {
+            window.set_child(other);
+            window.set_child(nullptr);
+        }));
+        window.set_child(proposed);
+        CHECK(window.child() == nullptr);
+        CHECK_NOTHROW(other->append(proposed));
+    }
+}
+
+TEST_CASE("Child removal commits before focus callbacks edit siblings", "[box][lifetime]") {
+    nk::Window window;
+    auto box = nk::Box::create();
+    auto first = nk::Button::create("first");
+    auto sibling = nk::Button::create("sibling");
+    auto added = nk::Button::create("new");
+    box->append(sibling);
+    box->append(first);
+    window.set_child(box);
+    auto controller = std::make_shared<nk::FocusController>();
+    first->add_controller(controller);
+    first->grab_focus();
+    int calls = 0;
+    nk::ScopedConnection blur(controller->on_focus_out().connect([&] {
+        ++calls;
+        CHECK(first->parent() == nullptr);
+        box->remove(*first);
+        box->remove(*sibling);
+        box->prepend(added);
+        added->grab_focus();
+    }));
+    SECTION("remove") {
+        box->remove(*first);
+    }
+    SECTION("clear") {
+        box->clear();
+    }
+    CHECK(calls == 1);
+    REQUIRE(box->children().size() == 1);
+    CHECK(box->children().front() == added);
+    CHECK(nk::has_flag(added->state_flags(), nk::StateFlags::Focused));
+    CHECK(sibling->parent() == nullptr);
+}
+
+TEST_CASE("A nested single-child setter wins during focus loss", "[box][lifetime]") {
+    nk::Window window;
+    auto scroll = nk::ScrollArea::create();
+    auto old = nk::Button::create("old");
+    auto outer = nk::Button::create("outer");
+    auto inner = nk::Button::create("inner");
+    auto controller = std::make_shared<nk::FocusController>();
+    old->add_controller(controller);
+    scroll->set_content(old);
+    window.set_child(scroll);
+    old->grab_focus();
+    nk::ScopedConnection blur(
+        controller->on_focus_out().connect([&] { scroll->set_content(inner); }));
+    scroll->set_content(outer);
+    REQUIRE(scroll->children().size() == 1);
+    CHECK(scroll->children().front() == inner);
+    CHECK(outer->parent() == nullptr);
+    scroll->set_content(nullptr);
+    CHECK(inner->parent() == nullptr);
+}
+
+TEST_CASE("Focus loss can present another dialog during dismissal", "[box][lifetime]") {
+    nk::Window window;
+    auto root = nk::Button::create("root");
+    auto box = nk::Box::create();
+    box->append(nk::Button::create("first in traversal"));
+    box->append(root);
+    window.set_child(box);
+    root->grab_focus();
+    auto first = nk::Dialog::create("first");
+    auto second = nk::Dialog::create("second");
+    auto editor = nk::TextField::create("first");
+    auto next = nk::TextField::create("second");
+    auto controller = std::make_shared<nk::FocusController>();
+    editor->add_controller(controller);
+    first->set_content(editor);
+    second->set_content(next);
+    first->present(window);
+    REQUIRE(nk::has_flag(editor->state_flags(), nk::StateFlags::Focused));
+    nk::ScopedConnection blur(controller->on_focus_out().connect([&] { second->present(window); }));
+    first->close();
+    CHECK_FALSE(first->is_presented());
+    REQUIRE(second->is_presented());
+    CHECK(nk::has_flag(next->state_flags(), nk::StateFlags::Focused));
+    second->close();
+    CHECK(nk::has_flag(root->state_flags(), nk::StateFlags::Focused));
+}
+
+TEST_CASE("Destroying a window from focus loss leaves the outgoing subtree reusable",
+          "[box][lifetime]") {
+    auto window = std::make_unique<nk::Window>();
+    auto root = nk::Box::create();
+    auto field = nk::TextField::create();
+    root->append(field);
+    window->set_child(root);
+    field->grab_focus();
+    auto controller = std::make_shared<nk::FocusController>();
+    field->add_controller(controller);
+    nk::ScopedConnection blur(controller->on_focus_out().connect([&] { window.reset(); }));
+    window->set_child(nullptr);
+    REQUIRE_FALSE(window);
+    nk::Window next;
+    next.set_child(root);
+    field->grab_focus();
+    CHECK(next.current_text_input_state().has_value());
+}
+
+TEST_CASE("A controller has a single attachment until its owner dies", "[box][controllers]") {
+    auto controller = std::make_shared<nk::FocusController>();
+    auto a = nk::Box::create();
+    auto b = nk::Box::create();
+    CHECK_THROWS_AS(a->add_controller(nullptr), std::invalid_argument);
+    a->add_controller(controller);
+    CHECK_THROWS_AS(a->add_controller(controller), std::invalid_argument);
+    CHECK_THROWS_AS(b->add_controller(controller), std::invalid_argument);
+    CHECK(controller->widget() == a.get());
+    a.reset();
+    REQUIRE(controller->widget() == nullptr);
+    b->add_controller(controller);
+    CHECK(controller->widget() == b.get());
+}
+
+TEST_CASE("Host callbacks may change the subtree during attachment", "[box][lifetime]") {
+    struct Hook : nk::Widget {
+        std::function<void()> attached;
+
+        void on_host_window_changed(nk::Window* window) override {
+            if (window && attached) {
+                attached();
+            }
+        }
+    };
+
+    nk::Window window;
+    auto root = nk::Box::create();
+    auto first = std::make_shared<Hook>();
+    auto sibling = std::make_shared<Hook>();
+    auto added = std::make_shared<Hook>();
+    int sibling_calls = 0;
+    int added_calls = 0;
+    root->append(first);
+    root->append(sibling);
+    first->attached = [&] {
+        root->remove(*sibling);
+        root->append(added);
+    };
+    sibling->attached = [&] { ++sibling_calls; };
+    added->attached = [&] { ++added_calls; };
+    window.set_child(root);
+    CHECK(sibling_calls == 0);
+    CHECK(added_calls == 1);
+    CHECK(sibling->parent() == nullptr);
+    CHECK(added->parent() == root.get());
 }
