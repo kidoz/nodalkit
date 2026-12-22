@@ -297,7 +297,7 @@ std::int64_t Settings::get_int(std::string_view key, std::int64_t fallback) cons
     errno = 0;
     char* end = nullptr;
     const long long parsed = std::strtoll(it->second.c_str(), &end, 10);
-    if (errno != 0 || end == it->second.c_str() || *end != '\0') {
+    if (errno != 0 || end == it->second.c_str() || end != it->second.data() + it->second.size()) {
         return fallback;
     }
     return static_cast<std::int64_t>(parsed);
@@ -338,7 +338,7 @@ double Settings::get_double(std::string_view key, double fallback) const {
     errno = 0;
     char* end = nullptr;
     const double parsed = std::strtod(it->second.c_str(), &end);
-    if (errno != 0 || end == it->second.c_str() || *end != '\0') {
+    if (errno != 0 || end == it->second.c_str() || end != it->second.data() + it->second.size()) {
         return fallback;
     }
     return parsed;
@@ -371,14 +371,9 @@ std::optional<WindowGeometry> Settings::get_window_geometry(std::string_view key
     }
     WindowGeometry geometry{};
     auto parse = [](const std::string& text, int& out) {
-        errno = 0;
-        char* end = nullptr;
-        const long long value = std::strtoll(text.c_str(), &end, 10);
-        if (errno != 0 || end == text.c_str() || *end != '\0') {
-            return false;
-        }
-        out = static_cast<int>(value);
-        return true;
+        const auto* end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, out);
+        return result.ec == std::errc{} && result.ptr == end;
     };
     if (!parse(parts[0], geometry.x) || !parse(parts[1], geometry.y) ||
         !parse(parts[2], geometry.width) || !parse(parts[3], geometry.height)) {

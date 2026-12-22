@@ -326,3 +326,15 @@ TEST_CASE("Empty string list elements remain distinct on disk", "[settings]") {
     CHECK(loaded.get_string_list("many") == std::vector<std::string>{"", ""});
     CHECK(loaded.get_string_list("percent") == std::vector<std::string>{"%"});
 }
+
+TEST_CASE("Numeric settings reject trailing data and out-of-range geometry", "[settings]") {
+    nk::Settings settings("unused");
+    for (const auto& text :
+         {"1,2,4294967297,200", "-2147483649,2,3,4", "1,2,3,", "0,1,2,3suffix"}) {
+        settings.set_string("geometry", text);
+        CHECK_FALSE(settings.get_window_geometry("geometry").has_value());
+    }
+    settings.set_string("number", std::string("42\0x", 4));
+    CHECK(settings.get_int("number", -1) == -1);
+    CHECK(settings.get_double("number", -1.0) == -1.0);
+}
