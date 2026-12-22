@@ -10,6 +10,8 @@ executable('counter',
 
 executable('shared_actions', 'shared_actions.cpp', dependencies : nk_dep)
 
+executable('desktop_controls', 'desktop_controls.cpp', dependencies : nk_dep)
+
 executable('search_input',
     'search_input.cpp',
     dependencies : nk_dep,
