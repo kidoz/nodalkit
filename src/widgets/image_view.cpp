@@ -164,6 +164,16 @@ void ImageView::queue_image_redraw(int previous_width, int previous_height) {
         width = impl_->src_width;
         height = impl_->src_height;
     }
+    // Pixel-only updates stay on the localized redraw path. Compare the
+    // same natural size as measure(), including the theme's minimums.
+    if (width != previous_width || height != previous_height) {
+        const float min_height = theme_number("min-height", 168.0F);
+        if (std::max(180, width) != std::max(180, previous_width) ||
+            std::max(min_height, static_cast<float>(height)) !=
+                std::max(min_height, static_cast<float>(previous_height))) {
+            queue_layout();
+        }
+    }
     const auto damage = union_rect(
         local_image_content_rect(a, previous_width, previous_height, impl_->preserve_aspect_ratio),
         local_image_content_rect(a, width, height, impl_->preserve_aspect_ratio));

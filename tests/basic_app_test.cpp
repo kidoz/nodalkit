@@ -7535,6 +7535,34 @@ TEST_CASE("Secure search fields retain the base editor's masked accessible value
     CHECK(field->accessible()->value() == "abc");
 }
 
+TEST_CASE("Image dimensions trigger layout only when natural size changes", "[app][image]") {
+    nk::EventLoop loop;
+    auto box = nk::Box::create(nk::Orientation::Horizontal);
+    auto image = nk::ImageView::create();
+    box->append(image);
+    box->allocate({0, 0, 800, 400});
+    REQUIRE(image->allocation().width == 180);
+    std::vector<uint32_t> pixels(480 * 240);
+    SECTION("owner thread") {
+        image->update_pixel_buffer(pixels.data(), 480, 240);
+    }
+    SECTION("coalesced worker updates") {
+        std::thread worker([&] {
+            image->update_pixel_buffer(pixels.data(), 480, 240);
+            image->update_pixel_buffer(pixels.data(), 480, 240);
+        });
+        worker.join();
+        CHECK_FALSE(image->debug_pending_layout());
+        REQUIRE(loop.poll());
+    }
+    REQUIRE(image->debug_pending_layout());
+    box->allocate({0, 0, 800, 400});
+    REQUIRE(image->allocation().width == 480);
+    image->update_pixel_buffer(pixels.data(), 480, 240);
+    CHECK_FALSE(image->debug_pending_layout());
+    CHECK(image->debug_pending_redraw());
+}
+
 TEST_CASE("A text listener can release the final reference to its field", "[app][text][lifetime]") {
     auto field = nk::TextField::create();
     auto observed = std::weak_ptr(field);
