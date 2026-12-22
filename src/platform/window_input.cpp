@@ -544,6 +544,12 @@ void Window::dispatch_key_event(const KeyEvent& event) {
         }
     }
 
+    if (auto* focused = impl_->focused_widget; focused && accepts_input(focused)) {
+        const auto keep_alive = focused->shared_from_this();
+        if (focused->capture_key_event(event)) {
+            return;
+        }
+    }
     if (event.type == KeyEvent::Type::Press &&
         (has_debug_overlay_flag(impl_->debug_overlay_flags, DebugOverlayFlags::InspectorPanel) ||
          event.modifiers == (Modifiers::Ctrl | Modifiers::Shift)) &&

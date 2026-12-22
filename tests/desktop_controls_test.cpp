@@ -15,6 +15,7 @@
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
 #include <nk/widgets/label.h>
+#include <nk/widgets/shortcut_recorder.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
 
@@ -179,5 +180,32 @@ TEST_CASE("Filter chips allow independent choices and share toggle semantics") {
     CHECK(second->is_checked());
     first->set_checked(false);
     CHECK(second->is_checked());
+}
+
+TEST_CASE("Recorder consumes bound shortcuts until completion or cancellation") {
+    Window window({.title = "Record"});
+    auto group = std::make_shared<ActionGroup>();
+    auto action = std::make_shared<Action>("save");
+    group->add(action);
+    int activated = 0;
+    (void)action->on_activated().connect([&] { ++activated; });
+    window.set_action_group(group);
+    window.add_shortcut(
+        {.shortcut = {static_cast<int>(KeyCode::S), Modifiers::Ctrl}, .action_name = "save"});
+    auto recorder = ShortcutRecorder::create();
+    window.set_child(recorder);
+    recorder->set_conflict_check([](NativeMenuShortcut s) { return s.key == KeyCode::A; });
+    recorder->begin_recording();
+    window.dispatch_key_event(key(KeyCode::A, Modifiers::Ctrl));
+    REQUIRE(recorder->recording());
+    window.dispatch_key_event(key(KeyCode::S, Modifiers::Ctrl));
+    CHECK(recorder->label() == "Ctrl+S");
+    CHECK(activated == 0);
+    window.dispatch_key_event(key(KeyCode::S, Modifiers::Ctrl));
+    CHECK(activated == 1);
+    recorder->begin_recording();
+    window.dispatch_key_event(key(KeyCode::Escape));
+    CHECK_FALSE(recorder->recording());
+    CHECK(recorder->shortcut().key == KeyCode::S);
 }
 } // namespace

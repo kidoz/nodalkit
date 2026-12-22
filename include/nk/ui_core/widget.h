@@ -269,6 +269,9 @@ public:
     /// Returns true if the event was consumed.
     virtual bool handle_key_event(const KeyEvent& event);
 
+    /// Focused key recorders may consume events before window shortcuts and traversal.
+    virtual bool capture_key_event(const KeyEvent&) { return false; }
+
     /// Handle a platform text-input event targeted at this widget.
     /// Returns true if the event was consumed.
     virtual bool handle_text_input_event(const TextInputEvent& event);
