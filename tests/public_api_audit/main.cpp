@@ -68,6 +68,7 @@
 #include <nk/ui_core/cursor_shape.h>
 #include <nk/ui_core/state_flags.h>
 #include <nk/ui_core/widget.h>
+#include <nk/widgets/auto_complete_box.h>
 #include <nk/widgets/avatar.h>
 #include <nk/widgets/badge.h>
 #include <nk/widgets/banner.h>
@@ -83,6 +84,7 @@
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
+#include <nk/widgets/dock_panel.h>
 #include <nk/widgets/expander.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
@@ -101,6 +103,7 @@
 #include <nk/widgets/overlay_split_view.h>
 #include <nk/widgets/popover.h>
 #include <nk/widgets/preferences.h>
+#include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
 #include <nk/widgets/revealer.h>
 #include <nk/widgets/scroll_area.h>
@@ -183,6 +186,40 @@ void force_symbol_references() {
     (void)&nk::Dialog::set_response_enabled;
     (void)&nk::SpinButton::set_minimum_digits;
     (void)&nk::Widget::capture_key_event;
+    (void)&nk::StringListModel::set_item;
+    (void)&nk::DataTable::begin_edit;
+    (void)&nk::DataTable::commit_edit;
+    (void)&nk::DataTable::cancel_edit;
+    (void)&nk::DataTable::is_editing;
+    (void)&nk::DataTable::edit_error;
+    (void)&nk::AutoCompleteBox::create;
+    (void)&nk::AutoCompleteBox::set_items;
+    (void)&nk::AutoCompleteBox::set_provider;
+    (void)&nk::AutoCompleteBox::suggestions;
+    (void)&nk::AutoCompleteBox::pending;
+    (void)&nk::AutoCompleteBox::accept;
+    (void)&nk::AutoCompleteBox::dismiss;
+    (void)&nk::AutoCompleteBox::on_suggestion_accepted;
+    (void)&nk::AutoCompleteBox::allocate;
+    (void)&nk::AutoCompleteBox::hit_test;
+    (void)&nk::AutoCompleteBox::damage_regions;
+    (void)&nk::AutoCompleteBox::handle_key_event;
+    (void)&nk::AutoCompleteBox::handle_mouse_event;
+    (void)&nk::AutoCompleteBox::on_focus_changed;
+    (void)&nk::DockPanel::create;
+    (void)&nk::DockPanel::placement;
+    (void)&nk::DockPanel::set_placement;
+    (void)&nk::DockPanel::tool_fraction;
+    (void)&nk::DockPanel::set_tool_fraction;
+    (void)&nk::DockPanel::floating_window;
+    (void)&nk::DockPanel::on_placement_changed;
+    (void)&nk::DockPanel::measure;
+    (void)&nk::DockPanel::allocate;
+    (void)&nk::PropertyGrid::create;
+    (void)&nk::PropertyGrid::add_property;
+    (void)&nk::PropertyGrid::value;
+    (void)&nk::PropertyGrid::set_value;
+    (void)&nk::PropertyGrid::on_changed;
     (void)&nk::DataTable::resize_column;
     (void)&nk::CheckBox::check_state;
     (void)&nk::CheckBox::set_check_state;

@@ -33,6 +33,7 @@
 #include <nk/render/snapshot_context.h>
 #include <nk/runtime/event_loop.h>
 #include <nk/style/theme.h>
+#include <nk/widgets/auto_complete_box.h>
 #include <nk/widgets/box.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/canvas_widget.h>
@@ -42,6 +43,7 @@
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
+#include <nk/widgets/dock_panel.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
@@ -50,6 +52,7 @@
 #include <nk/widgets/label.h>
 #include <nk/widgets/list_view.h>
 #include <nk/widgets/menu_bar.h>
+#include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
 #include <nk/widgets/scroll_area.h>
 #include <nk/widgets/search_field.h>
@@ -389,6 +392,15 @@ void check_widgets() {
     dialog->set_default_response(nk::DialogResponse::Cancel);
     check(!dialog->is_presented(), "Dialog starts unpresented");
 
+    auto suggestions = nk::AutoCompleteBox::create();
+    suggestions->set_items({"North", "South"});
+    auto inspector = nk::PropertyGrid::create();
+    check(inspector->add_property({.key = "enabled", .title = "Enabled", .value = true}),
+          "PropertyGrid::add_property");
+    auto dock = nk::DockPanel::create("Details", suggestions, inspector);
+    dock->set_placement(nk::DockPlacement::Left);
+    check(dock->placement() == nk::DockPlacement::Left, "DockPanel::set_placement");
+    check(!table->begin_edit(0, 0), "DataTable read-only column");
     auto wrap = nk::WrapBox::create();
     auto filter = nk::FilterChip::create("Ready");
     wrap->append(filter);
