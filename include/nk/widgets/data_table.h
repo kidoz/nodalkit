@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nk {
@@ -40,6 +41,9 @@ struct DataTableColumn {
     float expand = 0.0F;
     /// Optional strict ordering on source rows. Defaults to displayed text.
     std::function<bool(const AbstractListModel&, std::size_t, std::size_t)> less{};
+    /// Opt in to editing. Validate and write to the source model, returning an empty
+    /// string on success or an inline error message without changing the model.
+    std::function<std::string(AbstractListModel&, std::size_t, std::string_view)> commit{};
 };
 
 /// A model-backed data table with column headers, single-row navigation, and
@@ -75,6 +79,14 @@ public:
     [[nodiscard]] std::optional<std::size_t> sort_column() const;
     [[nodiscard]] DataTableSortDirection sort_direction() const;
 
+    /// Double-click or F2 opens an editable cell. Indices refer to the attached source model.
+    bool begin_edit(std::size_t source_row, std::size_t column);
+    /// Return false on validation failure and leave the draft editable.
+    bool commit_edit();
+    void cancel_edit();
+    [[nodiscard]] bool is_editing() const;
+    [[nodiscard]] std::string_view edit_error() const;
+
     /// Emitted with a source-model row when a row is activated.
     Signal<std::size_t>& on_row_activated();
 
@@ -88,6 +100,10 @@ protected:
     void snapshot(SnapshotContext& ctx) const override;
 
 private:
+    class Editor;
+    void finish_edit(bool restore_focus);
+    bool advance_edit(bool reverse);
+    void place_editor();
     void reconnect_model();
     void rebuild_sort();
     void queue_selection_redraw();

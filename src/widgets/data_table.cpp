@@ -9,6 +9,7 @@
 #include <nk/platform/window.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/widgets/data_table.h>
+#include <nk/widgets/text_field.h>
 #include <numeric>
 #include <set>
 #include <sstream>
@@ -226,7 +227,48 @@ std::string table_accessible_description(const AbstractListModel* model,
 
 } // namespace
 
+class DataTable::Editor final : public TextField {
+public:
+    Editor() : TextField({}) {}
+
+    bool capture_key_event(const KeyEvent& e) override {
+        if (e.type == KeyEvent::Type::Press && e.key == KeyCode::Tab && parent() &&
+            !has_preedit() && (e.modifiers == Modifiers::None || e.modifiers == Modifiers::Shift)) {
+            return static_cast<DataTable&>(*parent()).advance_edit(e.modifiers == Modifiers::Shift);
+        }
+        return false;
+    }
+
+    bool handle_key_event(const KeyEvent& e) override {
+        if (e.type == KeyEvent::Type::Press && !has_preedit() && parent()) {
+            auto& table = static_cast<DataTable&>(*parent());
+            if (e.key == KeyCode::Escape) {
+                table.cancel_edit();
+                return true;
+            }
+            if (e.key == KeyCode::Return) {
+                table.commit_edit();
+                return true;
+            }
+        }
+        // Keep caret navigation from selecting another row at text boundaries.
+        return TextField::handle_key_event(e) || e.key == KeyCode::Up || e.key == KeyCode::Down;
+    }
+
+    void on_focus_changed(bool focused) override {
+        TextField::on_focus_changed(focused);
+        if (!focused && parent()) {
+            static_cast<DataTable&>(*parent()).finish_edit(false);
+        }
+    }
+};
 struct DataTable::Impl {
+    std::shared_ptr<Editor> editor;
+    std::optional<std::size_t> editing;
+    std::size_t edit_column = 0;
+    std::string error;
+    bool committing = false;
+    ScopedConnection draft_changed;
     std::shared_ptr<AbstractListModel> model;
     std::shared_ptr<SortListModel> display_model = std::make_shared<SortListModel>();
     std::size_t display_row_count = 0;
@@ -267,11 +309,183 @@ DataTable::DataTable() : impl_(std::make_unique<Impl>()) {
 
 DataTable::~DataTable() = default;
 
+bool DataTable::is_editing() const {
+    return impl_->editing.has_value();
+}
+
+std::string_view DataTable::edit_error() const {
+    return impl_->error;
+}
+
+bool DataTable::begin_edit(std::size_t row, std::size_t column) {
+    if (!is_sensitive() || !impl_->model || row >= impl_->model->row_count() ||
+        column >= impl_->columns.size() || !impl_->columns[column].commit || impl_->committing) {
+        return false;
+    }
+    const auto alive = shared_from_this();
+    finish_edit(false);
+    if (!impl_->editor) {
+        impl_->editor = std::make_shared<Editor>();
+        impl_->editor->set_visible(false);
+        append_child(impl_->editor);
+        impl_->draft_changed =
+            ScopedConnection(impl_->editor->on_text_changed().connect([this](std::string_view) {
+                if (!impl_->error.empty()) {
+                    impl_->error.clear();
+                    impl_->editor->ensure_accessible().set_description({});
+                    queue_redraw();
+                }
+            }));
+    }
+    impl_->editing = row;
+    impl_->edit_column = impl_->active_column = column;
+    if (auto selection = impl_->selection) {
+        if (selection->current_row() != row) {
+            selection->set_current_row(row);
+        }
+        if (impl_->editing != row || impl_->edit_column != column) {
+            return false;
+        }
+        if (!selection->is_selected(row)) {
+            selection->select(row);
+        }
+        if (impl_->editing != row || impl_->edit_column != column) {
+            return false;
+        }
+    }
+    auto& editor = *impl_->editor;
+    editor.ensure_accessible().set_name(impl_->columns[column].title);
+    editor.set_text(cell_text(impl_->columns[column], *impl_->model, row));
+    editor.set_visible(true);
+    place_editor();
+    editor.grab_focus();
+    editor.select_all();
+    queue_redraw();
+    return true;
+}
+
+bool DataTable::advance_edit(bool reverse) {
+    if (!is_editing()) {
+        return false;
+    }
+    const auto alive = shared_from_this();
+    const auto row = *impl_->editing;
+    const auto model = impl_->model;
+    auto col = impl_->edit_column;
+    if (!commit_edit()) {
+        return true;
+    }
+    if (impl_->model != model || col >= impl_->columns.size()) {
+        return false;
+    }
+    auto view = view_row_for_source_row(row);
+    if (!view) {
+        return false;
+    }
+    // Skip read-only columns. At either end normal Tab traversal resumes.
+    for (std::size_t n = 0; n < impl_->columns.size(); ++n) {
+        if (reverse) {
+            if (col == 0) {
+                if (*view == 0) {
+                    return false;
+                }
+                --*view;
+                col = impl_->columns.size();
+            }
+            --col;
+        } else if (++col == impl_->columns.size()) {
+            if (++*view >= impl_->display_model->row_count()) {
+                return false;
+            }
+            col = 0;
+        }
+        if (impl_->columns[col].commit) {
+            return begin_edit(source_row_for_view_row(*view), col);
+        }
+    }
+    return false;
+}
+
+void DataTable::place_editor() {
+    if (!is_editing()) {
+        return;
+    }
+    auto view = view_row_for_source_row(*impl_->editing);
+    if (!view) {
+        return;
+    }
+    const auto body = table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
+    auto widths = resolved_column_widths(impl_->columns, body.width);
+    const auto start = std::accumulate(widths.begin(), widths.begin() + impl_->edit_column, 0.0F);
+    const auto top = static_cast<float>(*view) * impl_->row_height;
+    const auto width = std::min(body.width, widths[impl_->edit_column]);
+    const auto height = std::min(body.height, impl_->row_height);
+    impl_->horizontal_scroll_offset = std::clamp(
+        impl_->horizontal_scroll_offset, std::max(0.0F, start - (body.width - width)), start);
+    impl_->scroll_offset =
+        std::clamp(impl_->scroll_offset, std::max(0.0F, top - (body.height - height)), top);
+    impl_->editor->allocate({body.x + start - impl_->horizontal_scroll_offset,
+                             body.y + top - impl_->scroll_offset,
+                             width,
+                             height});
+}
+
+bool DataTable::commit_edit() {
+    if (!is_editing() || impl_->committing) {
+        return false;
+    }
+    const auto alive = shared_from_this();
+    const auto model = impl_->model;
+    const auto commit = impl_->columns[impl_->edit_column].commit;
+    const auto draft = std::string(impl_->editor->text());
+    impl_->committing = true;
+    std::string error;
+    try {
+        error = commit(*model, *impl_->editing, draft);
+    } catch (...) {
+        impl_->committing = false;
+        throw;
+    }
+    impl_->committing = false;
+    if (!is_editing()) {
+        return error.empty();
+    }
+    if (!error.empty()) {
+        impl_->error = std::move(error);
+        impl_->editor->ensure_accessible().set_description(impl_->error);
+        queue_redraw();
+        return false;
+    }
+    finish_edit(true);
+    rebuild_sort();
+    sync_accessible_summary();
+    return true;
+}
+
+void DataTable::cancel_edit() {
+    finish_edit(true);
+}
+
+void DataTable::finish_edit(bool restore_focus) {
+    if (!impl_->editing) {
+        return;
+    }
+    impl_->editing.reset();
+    impl_->error.clear();
+    impl_->editor->ensure_accessible().set_description({});
+    impl_->editor->set_visible(false);
+    if (restore_focus) {
+        grab_focus();
+    }
+    queue_redraw();
+}
+
 void DataTable::set_model(std::shared_ptr<AbstractListModel> model) {
     if (impl_->model == model) {
         return;
     }
 
+    cancel_edit();
     impl_->model = std::move(model);
     impl_->display_model->set_source_model(impl_->model);
     reconnect_model();
@@ -313,6 +527,7 @@ SelectionModel* DataTable::selection_model() const {
 }
 
 void DataTable::set_columns(std::vector<DataTableColumn> columns) {
+    cancel_edit();
     impl_->active_column = 0;
     impl_->resizing_column = false;
     impl_->columns = std::move(columns);
@@ -449,6 +664,7 @@ void DataTable::allocate(const Rect& allocation) {
         table_rows_viewport_rect(*this, impl_->header_height, impl_->columns).height);
     clamp_horizontal_scroll_offset(
         impl_->horizontal_scroll_offset, impl_->columns, table_inner_rect(*this).width);
+    place_editor();
 }
 
 bool DataTable::handle_mouse_event(const MouseEvent& event) {
@@ -492,7 +708,15 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
                 impl_->selection->set_current_row(source_row);
                 impl_->selection->select(source_row);
             }
+            const int cell =
+                column_at_point(column_widths, body, impl_->horizontal_scroll_offset, point);
+            if (cell >= 0) {
+                impl_->active_column = static_cast<std::size_t>(cell);
+            }
             if (event.click_count >= 2) {
+                if (cell >= 0 && begin_edit(source_row, impl_->active_column)) {
+                    return true;
+                }
                 impl_->row_activated.emit(source_row);
             }
             return true;
@@ -515,6 +739,9 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
     }
 
     if (event.type == MouseEvent::Type::Scroll) {
+        if (is_editing()) {
+            return true;
+        }
         const auto body = table_body_rect(*this, impl_->header_height);
         if (!body.contains({event.x, event.y}) || !impl_->display_model) {
             return false;
@@ -608,6 +835,8 @@ bool DataTable::handle_key_event(const KeyEvent& event) {
     }
 
     switch (event.key) {
+    case KeyCode::F2:
+        return begin_edit(source_row_for_view_row(current_view_row), impl_->active_column);
     case KeyCode::Up:
         select_view_row(current_view_row > 0 ? current_view_row - 1 : 0);
         return true;
@@ -802,6 +1031,21 @@ void DataTable::snapshot(SnapshotContext& ctx) const {
     }
 
     ctx.pop_container();
+    if (is_editing()) {
+        Widget::snapshot(ctx);
+        if (!impl_->error.empty()) {
+            const auto cell = impl_->editor->allocation();
+            ctx.add_border(cell, focus_ring, 2, 3);
+            // Keep the error inside the table's damage bounds.
+            ctx.add_color_rect(header, header_bg);
+            add_text_elided(ctx,
+                            {header.x + 6, header.y + 6},
+                            impl_->error,
+                            std::max(0.0F, header.width - 12),
+                            text_color,
+                            header_font);
+        }
+    }
 }
 
 void DataTable::reconnect_model() {
@@ -809,6 +1053,10 @@ void DataTable::reconnect_model() {
     impl_->display_row_count = impl_->display_model->row_count();
 
     auto refresh = [this] {
+        // Any external reset may replace or renumber source rows.
+        if (!impl_->committing) {
+            cancel_edit();
+        }
         clamp_scroll_offset(
             impl_->scroll_offset,
             impl_->display_model.get(),

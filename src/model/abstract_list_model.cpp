@@ -96,6 +96,13 @@ std::string StringListModel::display_text(std::size_t row) const {
     return items_[row];
 }
 
+void StringListModel::set_item(std::size_t row, std::string item) {
+    if (row < items_.size() && items_[row] != item) {
+        items_[row] = std::move(item);
+        notify_data_changed(row, row);
+    }
+}
+
 void StringListModel::append(std::string item) {
     const auto idx = items_.size();
     begin_insert_rows(idx, 1);

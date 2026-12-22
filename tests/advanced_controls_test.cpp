@@ -112,4 +112,51 @@ TEST_CASE("Autocomplete discards stale, dismissed, duplicate and detached result
     replies.at(3)({"late"});
     (void)loop.poll();
 }
+
+TEST_CASE("Editing resolves sorted source rows and keeps invalid drafts open") {
+    Window host;
+    auto table = DataTable::create();
+    auto model = std::make_shared<StringListModel>(std::vector<std::string>{"Z", "A"});
+    table->set_model(model);
+    table->set_columns({{.id = "title",
+                         .title = "Title",
+                         .commit =
+                             [](AbstractListModel& m, std::size_t row, std::string_view text) {
+                                 if (text == "?") {
+                                     return "Invalid";
+                                 }
+                                 static_cast<StringListModel&>(m).set_item(row, std::string(text));
+                                 return "";
+                             }},
+                        {.id = "id", .title = "ID"}});
+    table->sort_by_column(0, DataTableSortDirection::Ascending);
+    host.set_child(table);
+    table->allocate({0, 0, 240, 120});
+    table->grab_focus();
+    CHECK_FALSE(table->begin_edit(0, 1));
+    host.dispatch_key_event(key(KeyCode::F2));
+    REQUIRE(table->is_editing());
+    REQUIRE(host.current_text_input_state());
+    CHECK(host.current_text_input_state()->text == "A");
+    host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "?"});
+    host.dispatch_key_event(key(KeyCode::Tab));
+    CHECK(table->edit_error() == "Invalid");
+    CHECK(model->at(1) == "A");
+    host.dispatch_key_event(key(KeyCode::Backspace));
+    host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "B"});
+    host.dispatch_key_event(key(KeyCode::Tab));
+    CHECK(model->at(1) == "B");
+    REQUIRE(host.current_text_input_state());
+    CHECK(host.current_text_input_state()->text == "Z");
+    host.dispatch_key_event(key(KeyCode::Tab, Modifiers::Shift));
+    REQUIRE(host.current_text_input_state());
+    CHECK(host.current_text_input_state()->text == "B");
+    host.dispatch_key_event(key(KeyCode::Escape));
+    CHECK_FALSE(table->is_editing());
+    REQUIRE(table->begin_edit(0, 0));
+    model->remove(0);
+    CHECK_FALSE(table->is_editing());
+    CHECK_FALSE(table->commit_edit());
+    CHECK(model->at(0) == "B");
+}
 } // namespace

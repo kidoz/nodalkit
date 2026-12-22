@@ -79,6 +79,8 @@ public:
     [[nodiscard]] std::any data(std::size_t row) const override;
     [[nodiscard]] std::string display_text(std::size_t row) const override;
 
+    /// Update an existing row. Invalid rows are ignored.
+    void set_item(std::size_t row, std::string item);
     void append(std::string item);
     void insert(std::size_t row, std::string item);
     void remove(std::size_t row);
