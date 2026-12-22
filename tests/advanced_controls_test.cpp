@@ -12,6 +12,7 @@
 #include <nk/widgets/auto_complete_box.h>
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/preferences.h>
+#include <nk/widgets/property_grid.h>
 #include <nk/widgets/range_slider.h>
 #include <thread>
 
@@ -158,5 +159,46 @@ TEST_CASE("Editing resolves sorted source rows and keeps invalid drafts open") {
     CHECK_FALSE(table->is_editing());
     CHECK_FALSE(table->commit_edit());
     CHECK(model->at(0) == "B");
+}
+
+TEST_CASE("Property editors preserve types and report actual changes once") {
+    auto grid = PropertyGrid::create();
+    int changes = 0;
+    (void)grid->on_changed().connect([&](std::string key, PropertyValue v) {
+        ++changes;
+        CHECK(grid->value(key) == v);
+    });
+    REQUIRE(grid->add_property({"title", "Title", std::string("Note"), "File"}));
+    REQUIRE(grid->add_property({"pin", "Pinned", true, "File"}));
+    REQUIRE(grid->add_property({"size", "Size", 12.0, "Font", {}, 6, 72}));
+    REQUIRE(grid->add_property({"mode", "Mode", std::string("A"), "Font", {"A", "B"}}));
+    CHECK_FALSE(grid->add_property({"mode", "Mode", false}));
+    CHECK_FALSE(grid->add_property({"bad", "Bad", std::string("C"), "", {"A", "B"}}));
+    CHECK_FALSE(grid->set_value("mode", std::string("C")));
+    CHECK_FALSE(grid->set_value("pin", 2.0));
+    CHECK_FALSE(grid->set_value("size", 90.0));
+    CHECK_FALSE(grid->value("absent"));
+    CHECK(changes == 0);
+    CHECK(grid->set_value("size", 18.0));
+    CHECK(grid->set_value("size", 18.0));
+    CHECK(grid->set_value("mode", std::string("B")));
+    CHECK(changes == 2);
+    auto page = std::dynamic_pointer_cast<PreferencesPage>(grid->children().front());
+    REQUIRE(page);
+    REQUIRE(page->groups().size() == 2);
+    REQUIRE(page->groups()[1]->rows().size() == 2);
+    auto* choice = page->groups()[1]->rows()[1]->suffix()->accessible();
+    REQUIRE(choice);
+    CHECK(choice->name() == "Mode");
+    CHECK(choice->value() == "B");
+    auto row = std::dynamic_pointer_cast<SwitchRow>(page->groups()[0]->rows()[1]);
+    REQUIRE(row);
+    CHECK(row->suffix()->ensure_accessible().name() == "Pinned");
+    row->set_active(false);
+    CHECK(grid->value("pin") == PropertyValue{false});
+    CHECK(changes == 3);
+    grid.reset();
+    row->set_active(true);
+    CHECK(changes == 3);
 }
 } // namespace
