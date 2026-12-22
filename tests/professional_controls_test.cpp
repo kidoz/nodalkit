@@ -13,10 +13,12 @@
 #include <nk/render/renderer.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/widgets/breadcrumb_bar.h>
+#include <nk/widgets/code_editor.h>
 #include <nk/widgets/dock_manager.h>
 #include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/notification_center.h>
+#include <nk/widgets/rich_text_editor.h>
 #include <nk/widgets/tree_table.h>
 #include <nk/widgets/wizard.h>
 #include <stdexcept>
@@ -262,5 +264,63 @@ TEST_CASE("TreeTable sorts sibling groups and follows IDs through collapse") {
     model->clear();
     CHECK(view->current_node() == InvalidTreeNodeId);
     CHECK(view->node_at(0) == InvalidTreeNodeId);
+}
+
+TEST_CASE("Rich formatting respects graphemes and undo across text replacements") {
+    auto editor = RichTextEditor::create();
+    editor->allocate({0, 0, 360, 120});
+    editor->set_text("e\xcc\x81lan");
+    CHECK_FALSE(editor->toggle_format(0, 1, TextEmphasis::Bold));
+    REQUIRE(editor->toggle_format(0, 3, TextEmphasis::Bold));
+    REQUIRE(editor->toggle_format(3, 6, TextEmphasis::Italic));
+    auto root = paint(*editor);
+    auto* start = find(*root, "e\xcc\x81");
+    auto* tail = find(*root, "lan");
+    REQUIRE(start);
+    REQUIRE(tail);
+    CHECK(start->font().weight == FontWeight::Bold);
+    CHECK(tail->font().style == FontStyle::Italic);
+    editor->select_all();
+    REQUIRE(editor->handle_key_event(key(KeyCode::U, Modifiers::Ctrl)));
+    CHECK(editor->has_format(3, TextEmphasis::Underline));
+    REQUIRE(editor->handle_text_input_event({.type = TextInputEvent::Type::Commit, .text = "New"}));
+    CHECK(editor->text() == "New");
+    REQUIRE(editor->handle_key_event(key(KeyCode::Z, Modifiers::Ctrl)));
+    CHECK(editor->text() == "e\xcc\x81lan");
+    CHECK(editor->has_format(4, TextEmphasis::Italic));
+    REQUIRE(editor->handle_key_event(key(KeyCode::Z, Modifiers::Ctrl)));
+    CHECK_FALSE(editor->has_format(4, TextEmphasis::Underline));
+    editor->set_editable(false);
+    CHECK_FALSE(editor->toggle_selection(TextEmphasis::Bold));
+}
+
+TEST_CASE("Code folds skip hidden lines without rewriting the document") {
+    auto editor = CodeEditor::create();
+    editor->allocate({0, 0, 380, 180});
+    std::string source = "int main() {\n  // }\n  return 42;\n}\nend";
+    editor->set_text(source);
+    REQUIRE(editor->visible_line_count() == 5);
+    auto full = paint(*editor);
+    REQUIRE(find(*full, "return"));
+    REQUIRE(find(*full, "42"));
+    CHECK(find(*full, "return")->text_color() != find(*full, "42")->text_color());
+    REQUIRE(editor->toggle_fold(0));
+    CHECK(editor->folded(0));
+    CHECK(editor->accessible()->value() == source);
+    CHECK(editor->text() == source);
+    CHECK(editor->visible_line_count() == 2);
+    auto folded = paint(*editor);
+    CHECK_FALSE(find(*folded, "return"));
+    CHECK(find(*folded, "5"));
+    editor->handle_key_event(key(KeyCode::Home, Modifiers::Ctrl));
+    editor->handle_key_event(key(KeyCode::Down));
+    CHECK(editor->cursor_position() == source.find("end"));
+    editor->unfold_all();
+    CHECK(editor->visible_line_count() == 5);
+    CHECK_FALSE(editor->toggle_fold(1));
+    editor->handle_key_event(key(KeyCode::Home, Modifiers::Ctrl));
+    REQUIRE(editor->handle_key_event(key(KeyCode::F9)));
+    REQUIRE(editor->handle_text_input_event({.type = TextInputEvent::Type::Commit, .text = "a"}));
+    CHECK_FALSE(editor->folded(0));
 }
 } // namespace

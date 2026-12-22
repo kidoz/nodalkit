@@ -2,16 +2,20 @@
 #include "../text/text_boundaries.h"
 #include "../text/text_clipboard.h"
 #include "../text/text_edit_buffer.h"
+#include "code_lexer.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <nk/platform/application.h>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/text/font.h>
+#include <nk/widgets/code_editor.h>
+#include <nk/widgets/rich_text_editor.h>
 #include <nk/widgets/text_area.h>
 #include <optional>
 #include <string>
@@ -99,6 +103,9 @@ struct TextArea::Impl {
     float scroll_x = 0.0F;
     float scroll_y = 0.0F;
     float content_width = 0.0F;
+    bool code = false, had_folds = false, had_formats = false;
+    std::map<std::size_t, std::size_t> folds;
+    std::vector<std::size_t> source_lines;
     std::vector<std::size_t> line_starts{0};
     std::vector<std::size_t> display_line_starts{0};
     std::string display_text;
@@ -121,9 +128,11 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
                                  ? app->system_preferences().system_font_name
                                  : std::optional<std::string>{};
     const float scale = detail::text_scale();
-    const bool reuse_widths = metrics_valid && metrics_window == window &&
+    const bool same_metrics = metrics_valid && metrics_window == window &&
                               metrics_text_scale == scale && metrics_system_font == system_font;
-    if (!metrics_dirty && reuse_widths) {
+    const bool reuse_widths =
+        same_metrics && folds.empty() && !had_folds && edit.formats.empty() && !had_formats;
+    if (!metrics_dirty && same_metrics) {
         return;
     }
 
@@ -152,8 +161,11 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
     std::vector<float> changed_widths;
     changed_widths.reserve(next_lines.size() - prefix - suffix);
     float next_width = content_width;
+    std::size_t offset =
+        prefix ? display_line_starts[prefix - 1] + next_lines[prefix - 1].size() + 1 : 0;
     for (std::size_t row = prefix; row < next_lines.size() - suffix; ++row) {
-        const float width = owner.measure_text(next_lines[row], text_area_font()).width;
+        const float width = owner.layout_line(next_lines[row], offset);
+        offset += next_lines[row].size() + 1;
         changed_widths.push_back(width);
         next_width = std::max(next_width, width);
     }
@@ -171,6 +183,18 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
         display_line_starts.push_back(start);
         start += line.size() + 1;
     }
+    if (code) {
+        source_lines.clear();
+        std::size_t out = 0;
+        for (std::size_t row = 0; row < next_lines.size(); ++row) {
+            source_lines.push_back(row);
+            display_line_starts[out++] = display_line_starts[row];
+            if (auto fold = folds.find(row); fold != folds.end()) {
+                row = fold->second;
+            }
+        }
+        display_line_starts.resize(out);
+    }
     display_text = next_text;
     if (!composition) {
         line_starts = display_line_starts;
@@ -185,6 +209,8 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
     metrics_window = window;
     metrics_text_scale = scale;
     metrics_system_font = system_font;
+    had_folds = !folds.empty();
+    had_formats = !edit.formats.empty();
     metrics_valid = true;
     metrics_dirty = false;
 }
@@ -210,6 +236,7 @@ std::string_view TextArea::text() const {
 void TextArea::set_text(std::string text) {
     if (impl_->edit.text != text) {
         impl_->metrics_valid = false;
+        impl_->edit.formats.clear();
         impl_->edit.text = std::move(text);
         impl_->edit.cursor = impl_->edit.text.size();
         impl_->edit.selection_anchor = impl_->edit.cursor;
@@ -307,6 +334,15 @@ void TextArea::sync_primary_selection() const {
 }
 
 void TextArea::did_select() {
+    // Character movement or a document jump can enter a hidden range.
+    if (!impl_->folds.empty()) {
+        const auto visible = cursor_line();
+        auto line = line_at(text(), impl_->line_starts[visible]);
+        if (cursor_position() > line.start + line.text.size()) {
+            impl_->folds.clear();
+            impl_->metrics_dirty = true;
+        }
+    }
     sync_primary_selection();
     ensure_caret_visible();
     queue_redraw();
@@ -326,9 +362,10 @@ Rect TextArea::text_rect() const {
     const auto a = allocation();
     const float padding = std::max(0.0F, theme_number("padding", 8.0F));
     // Focus decorations must not move hit-testing or the scroll origin.
-    return {a.x + padding,
+    const float gutter = impl_->code ? std::min(a.width * .32F, 56.F * detail::text_scale()) : 0;
+    return {a.x + padding + gutter,
             a.y + padding,
-            std::max(0.0F, a.width - 2.0F * padding),
+            std::max(0.0F, a.width - 2.0F * padding - gutter),
             std::max(0.0F, a.height - 2.0F * padding)};
 }
 
@@ -351,8 +388,7 @@ Rect TextArea::text_input_caret_rect() const {
                                                                impl_->display_line_starts.end(),
                                                                position) -
                                               impl_->display_line_starts.begin() - 1);
-    const float x =
-        measure_text(line.text.substr(0, position - line.start), text_area_font()).width;
+    const float x = layout_line(line.text.substr(0, position - line.start), line.start);
     return {viewport.x + x - impl_->scroll_x,
             viewport.y + static_cast<float>(row) * line_height() - impl_->scroll_y,
             1.5F,
@@ -415,6 +451,7 @@ void TextArea::ensure_caret_visible() {
 }
 
 void TextArea::did_edit() {
+    impl_->folds.clear();
     impl_->metrics_dirty = true;
     impl_->selecting = false;
     impl_->preferred_x.reset();
@@ -426,12 +463,11 @@ void TextArea::did_edit() {
     queue_redraw();
 }
 
-std::size_t TextArea::position_at_x(std::string_view line, float x) const {
-    const auto font = text_area_font();
+std::size_t TextArea::position_at_x(std::string_view line, std::size_t start, float x) const {
     std::size_t best = 0;
     float distance = std::numeric_limits<float>::infinity();
     for (const auto boundary : detail::grapheme_boundaries(line)) {
-        const float candidate = std::fabs(measure_text(line.substr(0, boundary), font).width - x);
+        const float candidate = std::fabs(layout_line(line.substr(0, boundary), start) - x);
         if (candidate < distance) {
             best = boundary;
             distance = candidate;
@@ -449,7 +485,7 @@ std::size_t TextArea::hit_test_cursor(Point point) const {
     const auto line =
         line_at(impl_->display_text, impl_->display_line_starts[static_cast<std::size_t>(row)]);
     const auto position =
-        line.start + position_at_x(line.text, point.x - viewport.x + impl_->scroll_x);
+        line.start + position_at_x(line.text, line.start, point.x - viewport.x + impl_->scroll_x);
     return impl_->edit.text_position_from_display(position);
 }
 
@@ -666,10 +702,8 @@ bool TextArea::handle_key_event(const KeyEvent& event) {
     case KeyCode::PageDown: {
         const auto current = line_at(impl_->edit.text, impl_->edit.cursor);
         if (!impl_->preferred_x) {
-            impl_->preferred_x =
-                measure_text(current.text.substr(0, impl_->edit.cursor - current.start),
-                             text_area_font())
-                    .width;
+            impl_->preferred_x = layout_line(
+                current.text.substr(0, impl_->edit.cursor - current.start), current.start);
         }
         const bool up = event.key == KeyCode::Up || event.key == KeyCode::PageUp;
         const bool page = event.key == KeyCode::PageUp || event.key == KeyCode::PageDown;
@@ -682,8 +716,8 @@ bool TextArea::handle_key_event(const KeyEvent& event) {
         const auto target_row = up ? row - std::min(count, row)
                                    : row + std::min(count, impl_->line_starts.size() - 1 - row);
         const auto target = line_at(impl_->edit.text, impl_->line_starts[target_row]);
-        impl_->edit.move_cursor(target.start + position_at_x(target.text, *impl_->preferred_x),
-                                extend);
+        impl_->edit.move_cursor(
+            target.start + position_at_x(target.text, target.start, *impl_->preferred_x), extend);
         did_select();
         return true;
     }
@@ -714,6 +748,7 @@ bool TextArea::handle_text_input_event(const TextInputEvent& event) {
     }
     switch (event.type) {
     case TextInputEvent::Type::Preedit:
+        impl_->folds.clear();
         impl_->selecting = false;
         if (event.replacement_range.has_value()) {
             impl_->edit.set_preedit_target(*event.replacement_range);
@@ -807,6 +842,224 @@ void TextArea::on_focus_changed(bool focused) {
     queue_redraw();
 }
 
+// Use the same shaped runs for rendering, caret movement, selection and hit testing.
+float TextArea::layout_line(std::string_view line,
+                            std::size_t start,
+                            SnapshotContext* ctx,
+                            Point origin) const {
+    const auto& edit = impl_->edit;
+    float width = 0;
+    const auto base = ctx ? theme_color("text-color") : Color{};
+    if (ctx && !impl_->code && edit.formats.empty()) {
+        ctx->add_text(origin, std::string(line), base, text_area_font());
+        return 0;
+    }
+    while (!line.empty()) {
+        auto font = text_area_font();
+        auto color = base;
+        std::size_t count = line.size();
+        bool underline = false;
+        if (impl_->code) {
+            font.family = "monospace";
+            const auto token = detail::next_code_token(line);
+            count = token.text.size();
+            if (ctx) {
+                switch (token.kind) {
+                case detail::TokenKind::Keyword:
+                    color = theme_color("accent-color");
+                    break;
+                case detail::TokenKind::Literal:
+                    color =
+                        base.r > .6F ? Color::from_rgb(116, 214, 177) : Color::from_rgb(4, 113, 77);
+                    break;
+                case detail::TokenKind::Number:
+                    color =
+                        base.r > .6F ? Color::from_rgb(250, 177, 106) : Color::from_rgb(156, 66, 8);
+                    break;
+                case detail::TokenKind::Comment:
+                    color = theme_color("muted-text-color");
+                    break;
+                default:
+                    break;
+                }
+            }
+        } else if (!edit.has_preedit() && start < edit.formats.size()) {
+            const auto flags = edit.formats[start];
+            count = 1;
+            while (count < line.size() && start + count < edit.formats.size() &&
+                   edit.formats[start + count] == flags) {
+                ++count;
+            }
+            if (flags & 1) {
+                font.weight = FontWeight::Bold;
+            }
+            if (flags & 2) {
+                font.style = FontStyle::Italic;
+            }
+            underline = (flags & 4) != 0;
+        }
+        const auto run = line.substr(0, count);
+        const auto advance = measure_text(run, font).width;
+        if (ctx) {
+            ctx->add_text({origin.x + width, origin.y}, std::string(run), color, font);
+            if (underline) {
+                ctx->add_color_rect({origin.x + width, origin.y + line_height() - 2, advance, 1},
+                                    color);
+            }
+        }
+        width += advance;
+        start += count;
+        line.remove_prefix(count);
+    }
+    return width;
+}
+
+std::shared_ptr<RichTextEditor> RichTextEditor::create() {
+    return std::shared_ptr<RichTextEditor>(new RichTextEditor);
+}
+
+RichTextEditor::RichTextEditor() {
+    add_style_class("rich-text-editor");
+    ensure_accessible().set_name("Rich text editor");
+}
+
+bool RichTextEditor::has_format(std::size_t offset, TextEmphasis style) const {
+    const auto& formats = impl_->edit.formats;
+    return offset < formats.size() && (formats[offset] & static_cast<unsigned char>(style)) != 0;
+}
+
+bool RichTextEditor::toggle_format(std::size_t start, std::size_t end, TextEmphasis style) {
+    if (start >= end || end > text().size() || !is_editable() || impl_->edit.has_preedit()) {
+        return false;
+    }
+    auto boundary = [&](std::size_t pos) {
+        if (pos == 0 || pos == text().size() || text()[pos] == '\n') {
+            return true;
+        }
+        const auto line = line_at(text(), pos);
+        auto points = detail::grapheme_boundaries(line.text);
+        return pos == line.start || std::ranges::binary_search(points, pos - line.start);
+    };
+    if (!boundary(start) || !boundary(end)) {
+        return false;
+    }
+    impl_->edit.toggle_format(start, end, static_cast<unsigned char>(style));
+    did_edit();
+    return true;
+}
+
+bool RichTextEditor::toggle_selection(TextEmphasis style) {
+    return toggle_format(selection_start(), selection_end(), style);
+}
+
+bool RichTextEditor::handle_key_event(const KeyEvent& e) {
+    if (e.type == KeyEvent::Type::Press &&
+        (e.modifiers == Modifiers::Ctrl || e.modifiers == Modifiers::Super) && has_selection()) {
+        if (e.key == KeyCode::B) {
+            return toggle_selection(TextEmphasis::Bold);
+        }
+        if (e.key == KeyCode::I) {
+            return toggle_selection(TextEmphasis::Italic);
+        }
+        if (e.key == KeyCode::U) {
+            return toggle_selection(TextEmphasis::Underline);
+        }
+    }
+    return TextArea::handle_key_event(e);
+}
+
+std::shared_ptr<CodeEditor> CodeEditor::create() {
+    return std::shared_ptr<CodeEditor>(new CodeEditor);
+}
+
+CodeEditor::CodeEditor() {
+    impl_->code = true;
+    add_style_class("code-editor");
+    ensure_accessible().set_name("Code editor");
+    ensure_accessible().set_description("F9 toggles a brace block on the current line.");
+}
+
+std::size_t CodeEditor::visible_line_count() const {
+    return impl_->display_line_starts.size();
+}
+
+bool CodeEditor::folded(std::size_t line) const {
+    return impl_->folds.contains(line);
+}
+
+void CodeEditor::unfold_all() {
+    impl_->folds.clear();
+    impl_->metrics_dirty = true;
+    refresh_content_metrics();
+    clamp_scroll();
+    queue_redraw();
+}
+
+bool CodeEditor::toggle_fold(std::size_t line) {
+    if (impl_->edit.has_preedit()) {
+        return false;
+    }
+    auto lines = split_lines(text());
+    if (line >= lines.size()) {
+        return false;
+    }
+    if (!impl_->folds.erase(line)) {
+        std::size_t depth = 0, last = line;
+        for (std::size_t i = line; i < lines.size(); ++i) {
+            auto tail = lines[i];
+            while (!tail.empty()) {
+                const auto token = detail::next_code_token(tail);
+                tail.remove_prefix(token.text.size());
+                if (token.text == "{") {
+                    ++depth;
+                }
+                if (token.text == "}" && depth && --depth == 0) {
+                    last = i;
+                    break;
+                }
+            }
+            if (!depth) {
+                break;
+            }
+        }
+        if (last == line) {
+            return false;
+        }
+        impl_->folds[line] = last;
+        const auto begin =
+            static_cast<std::size_t>(lines[line].data() - text().data()) + lines[line].size();
+        const auto end =
+            static_cast<std::size_t>(lines[last].data() - text().data()) + lines[last].size();
+        if (cursor_position() > begin && cursor_position() <= end) {
+            impl_->edit.move_cursor(begin, false);
+        }
+    }
+    impl_->metrics_dirty = true;
+    refresh_content_metrics();
+    clamp_scroll();
+    queue_redraw();
+    return true;
+}
+
+bool CodeEditor::handle_key_event(const KeyEvent& e) {
+    if (e.type == KeyEvent::Type::Press && e.key == KeyCode::F9 && !impl_->source_lines.empty()) {
+        return toggle_fold(impl_->source_lines[cursor_line()]);
+    }
+    return TextArea::handle_key_event(e);
+}
+
+bool CodeEditor::handle_mouse_event(const MouseEvent& e) {
+    auto r = text_rect();
+    if (e.type == MouseEvent::Type::Press && e.button == 1 && allocation().contains({e.x, e.y}) &&
+        e.x < r.x && e.y >= r.y) {
+        auto row = static_cast<std::size_t>((e.y - r.y + impl_->scroll_y) / line_height());
+        if (row < impl_->source_lines.size()) {
+            return toggle_fold(impl_->source_lines[row]);
+        }
+    }
+    return TextArea::handle_mouse_event(e);
+}
+
 void TextArea::snapshot(SnapshotContext& ctx) const {
     impl_->refresh_content_metrics(*this);
     const auto a = allocation();
@@ -828,6 +1081,30 @@ void TextArea::snapshot(SnapshotContext& ctx) const {
     const auto viewport = text_rect();
     if (viewport.width <= 0.0F || viewport.height <= 0.0F) {
         return;
+    }
+    if (impl_->code) {
+        const Rect gutter{
+            a.x + 4, viewport.y, std::max(0.F, viewport.x - a.x - 9), viewport.height};
+        ctx.push_rounded_clip(gutter, 0);
+        const auto h = line_height();
+        for (auto row = static_cast<std::size_t>(impl_->scroll_y / h);
+             row < impl_->source_lines.size();
+             ++row) {
+            auto y = viewport.y + row * h - impl_->scroll_y;
+            if (y >= viewport.bottom()) {
+                break;
+            }
+            auto logical = impl_->source_lines[row];
+            auto label = std::to_string(logical + 1);
+            if (impl_->folds.contains(logical)) {
+                label += " +";
+            }
+            ctx.add_text({gutter.right() - measure_text(label, font).width - 5, y},
+                         label,
+                         theme_color("muted-text-color"),
+                         font);
+        }
+        ctx.pop_container();
     }
     ctx.push_rounded_clip(viewport, 0.0F);
     if (impl_->display_text.empty() && !impl_->placeholder.empty()) {
@@ -859,8 +1136,8 @@ void TextArea::snapshot(SnapshotContext& ctx) const {
                 selected_end > line.start) {
                 const auto start = std::clamp(selected_start, line.start, line_end) - line.start;
                 const auto end = std::clamp(selected_end, line.start, line_end) - line.start;
-                const float left = measure_text(line.text.substr(0, start), font).width;
-                float right = measure_text(line.text.substr(0, end), font).width;
+                const float left = layout_line(line.text.substr(0, start), line.start);
+                float right = layout_line(line.text.substr(0, end), line.start);
                 if (selected_end > line_end && line_end < impl_->display_text.size()) {
                     right += measure_text(" ", font).width;
                 }
@@ -873,8 +1150,8 @@ void TextArea::snapshot(SnapshotContext& ctx) const {
                 const auto preedit_end = preedit_start + impl_->edit.preedit_text.size();
                 const auto start = std::clamp(preedit_start, line.start, line_end) - line.start;
                 const auto end = std::clamp(preedit_end, line.start, line_end) - line.start;
-                const auto left = measure_text(line.text.substr(0, start), font).width;
-                const auto right = measure_text(line.text.substr(0, end), font).width;
+                const auto left = layout_line(line.text.substr(0, start), line.start);
+                const auto right = layout_line(line.text.substr(0, end), line.start);
                 if (end > start) {
                     ctx.add_color_rect({viewport.x + left - impl_->scroll_x,
                                         y + height - 2.0F,
@@ -883,10 +1160,7 @@ void TextArea::snapshot(SnapshotContext& ctx) const {
                                        theme_color("caret-color"));
                 }
             }
-            ctx.add_text({viewport.x - impl_->scroll_x, y},
-                         std::string(line.text),
-                         theme_color("text-color"),
-                         font);
+            layout_line(line.text, line.start, &ctx, {viewport.x - impl_->scroll_x, y});
         }
     }
     // Empty editors, including those with placeholders, still show the caret.

@@ -62,11 +62,18 @@ protected:
     void snapshot(SnapshotContext& ctx) const override;
 
 private:
+    friend class CodeEditor;
+    friend class RichTextEditor;
+    float layout_line(std::string_view line,
+                      std::size_t start,
+                      SnapshotContext* ctx = nullptr,
+                      Point origin = {}) const;
     bool request_paste(bool primary, std::optional<std::size_t> cursor_position = std::nullopt);
     [[nodiscard]] Rect text_rect() const;
     [[nodiscard]] float line_height() const;
     [[nodiscard]] std::size_t cursor_line() const;
-    [[nodiscard]] std::size_t position_at_x(std::string_view line, float x) const;
+    [[nodiscard]] std::size_t
+    position_at_x(std::string_view line, std::size_t start, float x) const;
     [[nodiscard]] std::size_t hit_test_cursor(Point point) const;
     void refresh_content_metrics();
     void clamp_scroll();

@@ -63,11 +63,12 @@ void TextEditBuffer::set_preedit_target(TextInputRange range) {
 }
 
 TextEditBuffer::State TextEditBuffer::state() const {
-    return {text, cursor, selection_anchor};
+    return {text, cursor, selection_anchor, formats};
 }
 
 void TextEditBuffer::restore(const State& value) {
     text = value.text;
+    formats = value.formats;
     cursor = value.cursor;
     selection_anchor = value.anchor;
 }
@@ -95,6 +96,12 @@ bool TextEditBuffer::replace(std::size_t start,
         // and caret that existed immediately before this edit.
         history_.back() = state();
     }
+    if (!formats.empty()) {
+        const auto inherit = start < end ? formats[start]
+                             : start > 0 ? formats[start - 1]
+                                         : formats.front();
+        formats.replace(start, end - start, inserted.size(), inherit);
+    }
     text.replace(start, end - start, inserted);
     cursor = start + inserted.size();
     selection_anchor = cursor;
@@ -106,6 +113,20 @@ bool TextEditBuffer::replace(std::size_t start,
     }
     last_group_ = group;
     return true;
+}
+
+void TextEditBuffer::toggle_format(std::size_t start, std::size_t end, unsigned char flag) {
+    break_undo_group();
+    history_.resize(history_index_ + 1);
+    history_.back() = state();
+    formats.resize(text.size(), 0);
+    const bool clear = std::all_of(
+        formats.begin() + start, formats.begin() + end, [flag](char f) { return (f & flag) != 0; });
+    for (auto i = start; i < end; ++i) {
+        formats[i] = static_cast<char>(clear ? formats[i] & ~flag : formats[i] | flag);
+    }
+    history_.push_back(state());
+    ++history_index_;
 }
 
 bool TextEditBuffer::undo() {

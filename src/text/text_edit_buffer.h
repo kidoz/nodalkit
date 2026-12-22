@@ -16,6 +16,9 @@ enum class EditGroup { None, Insert, DeleteBackward, DeleteForward };
 class TextEditBuffer {
 public:
     std::string text;
+    // Rich editors keep one style mask per UTF-8 byte. Plain editors leave this empty.
+    std::string formats;
+    void toggle_format(std::size_t start, std::size_t end, unsigned char flag);
     std::size_t cursor = 0;
     std::size_t selection_anchor = 0;
     std::string preedit_text;
@@ -53,6 +56,7 @@ private:
         std::string text;
         std::size_t cursor = 0;
         std::size_t anchor = 0;
+        std::string formats;
     };
 
     [[nodiscard]] State state() const;
