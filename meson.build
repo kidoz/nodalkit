@@ -58,6 +58,7 @@ nk_sources = files(
     'src/layout/stack_layout.cpp',
     'src/layout/wrap_layout.cpp',
     'src/widgets/form_field.cpp',
+    'src/widgets/range_slider.cpp',
     'src/widgets/color_picker.cpp',
     'src/widgets/file_picker.cpp',
     'src/widgets/time_picker.cpp',

@@ -18,6 +18,7 @@
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
 #include <nk/widgets/label.h>
+#include <nk/widgets/range_slider.h>
 #include <nk/widgets/shortcut_recorder.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
@@ -319,5 +320,41 @@ TEST_CASE("Invalid picker drafts cannot dismiss through the default dialog actio
     dialog->set_response_enabled(DialogResponse::Accept, true);
     REQUIRE(dialog->handle_key_event(key(KeyCode::Return)));
     CHECK_FALSE(dialog->is_presented());
+}
+
+TEST_CASE("Both filter states and the range track render with default theme colors") {
+    auto root = WrapBox::create();
+    auto chip = FilterChip::create("Draft");
+    root->append(chip);
+    root->append(RangeSlider::create());
+    root->allocate({0, 0, 400, 60});
+    for (auto state : {CheckState::Unchecked, CheckState::Checked, CheckState::Mixed}) {
+        chip->set_check_state(state);
+        SnapshotContext context;
+        root->snapshot(context);
+        REQUIRE(context.take_root() != nullptr);
+    }
+}
+
+TEST_CASE("Range endpoints adjust independently with keys, pointer and accessibility") {
+    Window host({.title = "Range"});
+    auto range = RangeSlider::create(0, 100);
+    host.set_child(range);
+    range->allocate({0, 0, 216, 36});
+    REQUIRE(range->set_values(40, 40));
+    CHECK_FALSE(range->set_values(50, 40));
+    range->set_step(5);
+    range->children()[0]->grab_focus();
+    host.dispatch_key_event(key(KeyCode::Left));
+    CHECK(range->lower() == 35);
+    host.dispatch_key_event(key(KeyCode::Tab));
+    host.dispatch_key_event(key(KeyCode::Right));
+    CHECK(range->upper() == 45);
+    REQUIRE(range->children()[1]->ensure_accessible().perform_numeric_set(60));
+    CHECK(range->upper() == 60);
+    host.dispatch_mouse_event({.type = MouseEvent::Type::Press, .x = 14, .y = 16, .button = 1});
+    host.dispatch_mouse_event({.type = MouseEvent::Type::Release, .x = 202, .y = 16, .button = 1});
+    CHECK(range->lower() == 60);
+    CHECK(range->upper() == 60);
 }
 } // namespace
