@@ -56,8 +56,10 @@ public:
     [[nodiscard]] ScopedConnection bind_to(Property<T>& source) {
         auto target = state_;
         auto origin = source.state_;
+        // The initial notification can itself mutate the source.
+        auto binding = subscribe(target, origin);
         update(target, origin->value);
-        return subscribe(target, origin);
+        return binding;
     }
 
     /// Synchronize both ways, starting with the other property's value.
@@ -66,8 +68,9 @@ public:
     bind_bidirectional(Property<T>& other) {
         auto target = state_;
         auto origin = other.state_;
+        auto bindings = std::pair{subscribe(target, origin), subscribe(origin, target)};
         update(target, origin->value);
-        return {subscribe(target, origin), subscribe(origin, target)};
+        return bindings;
     }
 
 private:

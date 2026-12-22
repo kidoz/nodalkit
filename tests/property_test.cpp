@@ -137,3 +137,25 @@ TEST_CASE("Destroying a property cancels queued binding updates", "[property]") 
     CHECK_FALSE(handle.connected());
     CHECK(loop.poll());
 }
+
+TEST_CASE("Initial binding observes nested source changes", "[property]") {
+    nk::Property<int> source{1}, target{0};
+    nk::ScopedConnection listener(target.on_changed().connect([&](int value) {
+        if (value == 1) {
+            source.set(2);
+        }
+    }));
+    SECTION("one way") {
+        auto binding = target.bind_to(source);
+        CHECK(target.get() == 2);
+        source.set(3);
+        CHECK(target.get() == 3);
+    }
+    SECTION("both directions") {
+        auto binding = target.bind_bidirectional(source);
+        CHECK(source.get() == 2);
+        CHECK(target.get() == 2);
+        target.set(3);
+        CHECK(source.get() == 3);
+    }
+}
