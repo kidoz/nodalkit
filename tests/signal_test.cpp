@@ -216,3 +216,21 @@ TEST_CASE("Direct and queued deliveries share registered callable state", "[sign
     REQUIRE(loop.poll());
     CHECK(count == 3);
 }
+
+TEST_CASE("Immediate edits cannot alter a later queued string view", "[signal][thread]") {
+    nk::EventLoop loop;
+    nk::Signal<std::string_view> signal;
+    std::string source(256, 'x');
+    std::string received;
+    nk::Connection edit;
+    // Register the direct listener on a thread without an event loop.
+    std::thread registration(
+        [&] { edit = signal.connect([&](std::string_view) { source.assign(512, 'y'); }); });
+    registration.join();
+    nk::ScopedConnection observe(signal.connect([&](std::string_view text) { received = text; }));
+    std::thread sender([&] { signal.emit(source); });
+    sender.join();
+    CHECK(received.empty());
+    REQUIRE(loop.poll());
+    CHECK(received == std::string(256, 'x'));
+}

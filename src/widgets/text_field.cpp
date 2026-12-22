@@ -181,8 +181,8 @@ void TextField::set_text(std::string text) {
         ensure_caret_visible();
         sync_primary_selection_ownership();
         reset_history();
-        impl_->text_changed.emit(impl_->edit.text);
         queue_text_redraw();
+        impl_->text_changed.emit(impl_->edit.text);
     }
 }
 
@@ -831,8 +831,8 @@ void TextField::replace_range(std::size_t start,
     ensure_caret_visible();
     sync_primary_selection_ownership();
     ensure_accessible().set_value(impl_->accessible_value());
-    impl_->text_changed.emit(impl_->edit.text);
     queue_text_redraw();
+    impl_->text_changed.emit(impl_->edit.text);
 }
 
 void TextField::ensure_caret_visible() {
@@ -879,8 +879,8 @@ bool TextField::undo() {
     sync_primary_selection_ownership();
     ensure_caret_visible();
     ensure_accessible().set_value(impl_->accessible_value());
-    impl_->text_changed.emit(impl_->edit.text);
     queue_text_redraw();
+    impl_->text_changed.emit(impl_->edit.text);
     return true;
 }
 
@@ -898,8 +898,8 @@ bool TextField::redo() {
     sync_primary_selection_ownership();
     ensure_caret_visible();
     ensure_accessible().set_value(impl_->accessible_value());
-    impl_->text_changed.emit(impl_->edit.text);
     queue_text_redraw();
+    impl_->text_changed.emit(impl_->edit.text);
     return true;
 }
 
@@ -1065,8 +1065,8 @@ bool TextField::delete_surrounding_text(std::size_t before_length, std::size_t a
     sync_primary_selection_ownership();
     ensure_caret_visible();
     ensure_accessible().set_value(impl_->accessible_value());
-    impl_->text_changed.emit(impl_->edit.text);
     queue_text_redraw();
+    impl_->text_changed.emit(impl_->edit.text);
     return true;
 }
 

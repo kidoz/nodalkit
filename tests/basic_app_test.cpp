@@ -7461,3 +7461,32 @@ TEST_CASE("Support exports omit free text and reject preexisting directories",
     CHECK(nk::load_frame_diagnostics_trace_json_file((dir / "frame_trace.json").string()));
     std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("Nested text changes preserve the original event for later listeners", "[app][text]") {
+    const auto length = GENERATE(3u, 1024u);
+    const std::string original(length, 'a');
+    const std::string replacement(length, 'A');
+    auto field = nk::TextField::create();
+    std::vector<std::string> events;
+    nk::ScopedConnection normalize(field->on_text_changed().connect([&](std::string_view value) {
+        if (value == original) {
+            field->set_text(replacement);
+        }
+    }));
+    nk::ScopedConnection record(field->on_text_changed().connect(
+        [&](std::string_view value) { events.emplace_back(value); }));
+    field->set_text(original);
+    CHECK(events == std::vector<std::string>{replacement, original});
+    CHECK(field->text() == replacement);
+}
+
+TEST_CASE("A text listener can release the final reference to its field", "[app][text][lifetime]") {
+    auto field = nk::TextField::create();
+    auto observed = std::weak_ptr(field);
+    nk::ScopedConnection release(field->on_text_changed().connect([&](std::string_view text) {
+        field.reset();
+        CHECK(text == std::string(512, 'x'));
+    }));
+    field->set_text(std::string(512, 'x'));
+    CHECK(observed.expired());
+}

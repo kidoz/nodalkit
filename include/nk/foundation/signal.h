@@ -112,6 +112,8 @@ private:
 ///
 /// Signals are non-copyable but movable. Emitting during emission is
 /// supported (reentrant-safe). Each slot retains its callable state across emissions.
+/// A string_view passed by value is snapshotted for the duration of delivery,
+/// so a listener can replace the source string during a nested emission.
 /// With no connecting event loop the caller must synchronize concurrent emissions.
 /// Disconnecting a slot during emission is safe.
 /// Disconnection or signal destruction also cancels queued deliveries that have
@@ -171,34 +173,10 @@ public:
             local_slots = shared_->slots;
         }
 
-        const auto current_thread = std::this_thread::get_id();
-        for (const auto& s : local_slots) {
-            if (s.state->connected.load(std::memory_order_relaxed)) {
-                if (s.target_thread == current_thread || !s.target_poster) {
-                    (*s.callback)(args...);
-                } else {
-                    if constexpr (((detail::QueuedSignalArgument<
-                                        std::remove_cvref_t<Args>>::supported &&
-                                    (!std::is_lvalue_reference_v<Args> ||
-                                     std::is_const_v<std::remove_reference_t<Args>>)) &&
-                                   ...)) {
-                        s.target_poster(
-                            [state = s.state,
-                             cb = s.callback,
-                             values =
-                                 std::tuple{detail::QueuedSignalArgument<std::remove_cvref_t<Args>>(
-                                     args)...}] {
-                                if (state->connected.load(std::memory_order_relaxed)) {
-                                    std::apply(
-                                        [&cb](const auto&... stored) { (*cb)(stored.get()...); },
-                                        values);
-                                }
-                            });
-                    } else {
-                        throw std::logic_error("Signal payload cannot be delivered across threads");
-                    }
-                }
-            }
+        if (!local_slots.empty()) {
+            // The owning temporaries outlive both immediate callbacks and the
+            // creation of queued payloads, even if a callback deletes the sender.
+            deliver(local_slots, stable_argument<Args>(args)...);
         }
     }
 
@@ -239,6 +217,46 @@ private:
         EventLoop::TaskPoster target_poster;
         std::thread::id target_thread;
     };
+
+    template <typename T> static decltype(auto) stable_argument(const T& value) {
+        if constexpr (std::is_same_v<T, std::string_view>) {
+            return std::string(value);
+        } else {
+            return (value);
+        }
+    }
+
+    static void deliver(std::span<const Slot> local_slots, const Args&... args) {
+        const auto current_thread = std::this_thread::get_id();
+        for (const auto& s : local_slots) {
+            if (s.state->connected.load(std::memory_order_relaxed)) {
+                if (s.target_thread == current_thread || !s.target_poster) {
+                    (*s.callback)(args...);
+                } else {
+                    if constexpr (((detail::QueuedSignalArgument<
+                                        std::remove_cvref_t<Args>>::supported &&
+                                    (!std::is_lvalue_reference_v<Args> ||
+                                     std::is_const_v<std::remove_reference_t<Args>>)) &&
+                                   ...)) {
+                        s.target_poster(
+                            [state = s.state,
+                             cb = s.callback,
+                             values =
+                                 std::tuple{detail::QueuedSignalArgument<std::remove_cvref_t<Args>>(
+                                     args)...}] {
+                                if (state->connected.load(std::memory_order_relaxed)) {
+                                    std::apply(
+                                        [&cb](const auto&... stored) { (*cb)(stored.get()...); },
+                                        values);
+                                }
+                            });
+                    } else {
+                        throw std::logic_error("Signal payload cannot be delivered across threads");
+                    }
+                }
+            }
+        }
+    }
 
     struct SharedState {
         std::mutex mutex;
