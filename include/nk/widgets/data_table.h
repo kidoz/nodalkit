@@ -97,6 +97,7 @@ public:
 
 protected:
     DataTable();
+    [[nodiscard]] std::size_t source_row_for_view_row(std::size_t view_row) const;
     void snapshot(SnapshotContext& ctx) const override;
 
 private:
@@ -108,7 +109,6 @@ private:
     void rebuild_sort();
     void queue_selection_redraw();
     void sync_accessible_summary();
-    [[nodiscard]] std::size_t source_row_for_view_row(std::size_t view_row) const;
     [[nodiscard]] std::optional<std::size_t> view_row_for_source_row(std::size_t source_row) const;
 
     struct Impl;

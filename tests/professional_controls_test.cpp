@@ -17,6 +17,7 @@
 #include <nk/widgets/file_browser.h>
 #include <nk/widgets/label.h>
 #include <nk/widgets/notification_center.h>
+#include <nk/widgets/tree_table.h>
 #include <nk/widgets/wizard.h>
 #include <stdexcept>
 
@@ -226,5 +227,40 @@ TEST_CASE("Restoring multiple tools preserves floating edges and rejects partial
     settings.set_string_list("layout", {"1", "bottom", "0", "0", "0.5", "left", "1", "0", "nan"});
     CHECK_FALSE(manager->restore_layout(settings, "layout"));
     CHECK(b->placement() == DockPlacement::Bottom);
+}
+
+TEST_CASE("TreeTable sorts sibling groups and follows IDs through collapse") {
+    auto model = std::make_shared<TreeModel>();
+    auto b = model->add_root("B");
+    auto sub = model->append_child(b, "Z");
+    auto nested = model->append_child(sub, "X");
+    auto a = model->add_root("A");
+    auto leaf = model->append_child(a, "D");
+    auto view = TreeTable::create(
+        model, {{"Name"}, {"Rank", [](const auto&, auto id) { return std::to_string(id); }}});
+    view->allocate({0, 0, 380, 220});
+    view->sort_by_column(0, DataTableSortDirection::Ascending);
+    CHECK(view->node_at(0) == a);
+    CHECK(view->node_at(1) == leaf);
+    CHECK(view->node_at(2) == b);
+    view->sort_by_column(0, DataTableSortDirection::Descending);
+    CHECK(view->node_at(0) == b);
+    CHECK(view->node_at(1) == sub);
+    CHECK(view->node_at(2) == nested);
+    REQUIRE(view->handle_key_event(key(KeyCode::Home)));
+    REQUIRE(view->handle_key_event(key(KeyCode::Right)));
+    CHECK(view->current_node() == sub);
+    REQUIRE(view->handle_key_event(key(KeyCode::Right)));
+    CHECK(view->current_node() == nested);
+    model->set_expanded(b, false);
+    CHECK(view->current_node() == b);
+    CHECK(view->node_at(1) == a);
+    REQUIRE(view->handle_key_event(key(KeyCode::Return)));
+    CHECK(model->is_expanded(b));
+    view->sort_by_column(1, DataTableSortDirection::Ascending);
+    CHECK(view->node_at(0) == b);
+    model->clear();
+    CHECK(view->current_node() == InvalidTreeNodeId);
+    CHECK(view->node_at(0) == InvalidTreeNodeId);
 }
 } // namespace
