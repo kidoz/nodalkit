@@ -234,6 +234,7 @@ struct DataTable::Impl {
     std::vector<DataTableColumn> columns;
     float row_height = 28.0F;
     float header_height = 30.0F;
+    std::size_t active_column = 0;
     float min_column_width = 56.0F;
     float scroll_offset = 0.0F;
     float horizontal_scroll_offset = 0.0F;
@@ -312,6 +313,8 @@ SelectionModel* DataTable::selection_model() const {
 }
 
 void DataTable::set_columns(std::vector<DataTableColumn> columns) {
+    impl_->active_column = 0;
+    impl_->resizing_column = false;
     impl_->columns = std::move(columns);
     for (auto& column : impl_->columns) {
         column.width = std::max(impl_->min_column_width, column.width);
@@ -331,6 +334,19 @@ void DataTable::set_columns(std::vector<DataTableColumn> columns) {
 
 std::span<const DataTableColumn> DataTable::columns() const {
     return impl_->columns;
+}
+
+void DataTable::resize_column(std::size_t column, float width) {
+    if (column >= impl_->columns.size() || !std::isfinite(width)) {
+        return;
+    }
+    auto& target = impl_->columns[column];
+    target.width = std::max(impl_->min_column_width, width);
+    target.expand = 0;
+    clamp_horizontal_scroll_offset(
+        impl_->horizontal_scroll_offset, impl_->columns, table_inner_rect(*this).width);
+    queue_layout();
+    queue_redraw();
 }
 
 void DataTable::set_min_column_width(float width) {
@@ -445,6 +461,7 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
         if (resize_column >= 0) {
             impl_->resizing_column = true;
             impl_->resize_column = static_cast<std::size_t>(resize_column);
+            impl_->active_column = impl_->resize_column;
             impl_->resize_start_x = event.x;
             impl_->resize_start_width = column_widths[impl_->resize_column];
             impl_->columns[impl_->resize_column].width = impl_->resize_start_width;
@@ -486,12 +503,7 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
     if (event.type == MouseEvent::Type::Move && impl_->resizing_column) {
         if (impl_->resize_column < impl_->columns.size()) {
             const float delta = event.x - impl_->resize_start_x;
-            impl_->columns[impl_->resize_column].width =
-                std::max(impl_->min_column_width, impl_->resize_start_width + delta);
-            clamp_horizontal_scroll_offset(
-                impl_->horizontal_scroll_offset, impl_->columns, table_inner_rect(*this).width);
-            queue_layout();
-            queue_redraw();
+            resize_column(impl_->resize_column, impl_->resize_start_width + delta);
         }
         return true;
     }
@@ -533,6 +545,36 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
 }
 
 bool DataTable::handle_key_event(const KeyEvent& event) {
+    if (event.type == KeyEvent::Type::Press && !impl_->columns.empty() &&
+        (event.key == KeyCode::Left || event.key == KeyCode::Right) &&
+        (event.modifiers == Modifiers::Ctrl ||
+         event.modifiers == (Modifiers::Ctrl | Modifiers::Shift))) {
+        const bool right = event.key == KeyCode::Right;
+        auto& index = impl_->active_column;
+        const float width = table_inner_rect(*this).width;
+        if (event.modifiers == Modifiers::Ctrl) {
+            if (right && index + 1 < impl_->columns.size()) {
+                ++index;
+            }
+            if (!right && index) {
+                --index;
+            }
+        } else {
+            resize_column(index,
+                          resolved_column_widths(impl_->columns, width)[index] + (right ? 8 : -8));
+        }
+        const auto widths = resolved_column_widths(impl_->columns, width);
+        const float start = std::accumulate(widths.begin(), widths.begin() + index, 0.0F);
+        impl_->horizontal_scroll_offset =
+            std::clamp(impl_->horizontal_scroll_offset,
+                       std::clamp(start - std::max(0.0F, width - widths[index]), 0.0F, start),
+                       start);
+        ensure_accessible().set_description(impl_->columns[index].title + ", " +
+                                            std::to_string(static_cast<int>(widths[index])) +
+                                            " px");
+        queue_redraw();
+        return true;
+    }
     if (event.type != KeyEvent::Type::Press || !impl_->display_model ||
         impl_->display_model->row_count() == 0) {
         return false;
@@ -655,6 +697,10 @@ void DataTable::snapshot(SnapshotContext& ctx) const {
         const auto& column = impl_->columns[column_index];
         const float width = column_widths[column_index];
         const Rect cell = {x, header.y, width, header.height};
+        if (column_index == impl_->active_column &&
+            has_flag(state_flags(), StateFlags::FocusVisible)) {
+            ctx.add_border(cell, focus_ring, 2, 0);
+        }
         const bool sorted = impl_->sort_column && *impl_->sort_column == column_index;
         const float title_width = std::max(0.0F, width - 10.0F - (sorted ? 22.0F : 12.0F));
         add_text_elided(ctx,
@@ -795,6 +841,15 @@ void DataTable::rebuild_sort() {
     const auto direction = impl_->sort_direction == DataTableSortDirection::Ascending
                                ? ListModelSortDirection::Ascending
                                : ListModelSortDirection::Descending;
+    if (auto less = impl_->columns[column_index].less) {
+        impl_->display_model->set_less(
+            [less = std::move(less),
+             direction](const AbstractListModel& model, std::size_t a, std::size_t b) {
+                return direction == ListModelSortDirection::Ascending ? less(model, a, b)
+                                                                      : less(model, b, a);
+            });
+        return;
+    }
     impl_->display_model->set_sort_key(
         [this, column_index](const AbstractListModel& model, std::size_t row) {
             return cell_text(impl_->columns[column_index], model, row);

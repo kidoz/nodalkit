@@ -38,6 +38,8 @@ struct DataTableColumn {
     DataTableCellText text{};
     /// Relative share of unused table width. Zero keeps the column fixed.
     float expand = 0.0F;
+    /// Optional strict ordering on source rows. Defaults to displayed text.
+    std::function<bool(const AbstractListModel&, std::size_t, std::size_t)> less{};
 };
 
 /// A model-backed data table with column headers, single-row navigation, and
@@ -56,6 +58,9 @@ public:
     void set_columns(std::vector<DataTableColumn> columns);
     [[nodiscard]] std::span<const DataTableColumn> columns() const;
 
+    /// Fix a column at a width in logical pixels, respecting the minimum.
+    /// Ctrl+Left/Right chooses a column, Ctrl+Shift+Left/Right resizes it.
+    void resize_column(std::size_t column, float width);
     void set_min_column_width(float width);
     [[nodiscard]] float min_column_width() const;
 

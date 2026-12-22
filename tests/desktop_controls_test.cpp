@@ -84,4 +84,44 @@ TEST_CASE("Mixed checkbox exposes partial state and promotes it to checked") {
     CHECK(changes == 3);
     CHECK(toggles == 2);
 }
+
+TEST_CASE("Numeric table sorting preserves ties and resize does not sort") {
+    auto table = DataTable::create();
+    auto model = std::make_shared<StringListModel>(std::vector<std::string>{"100", "9", "-4", "9"});
+    auto selection = std::make_shared<SelectionModel>();
+    table->set_model(model);
+    table->set_selection_model(selection);
+    table->set_columns({{.id = "price",
+                         .title = "Price",
+                         .width = 80,
+                         .less =
+                             [](const AbstractListModel& m, std::size_t a, std::size_t b) {
+                                 return std::stoi(m.display_text(a)) < std::stoi(m.display_text(b));
+                             }},
+                        {.id = "name", .title = "Name", .width = 80}});
+    table->allocate({0, 0, 240, 180});
+    table->sort_by_column(0, DataTableSortDirection::Ascending);
+    REQUIRE(table->handle_key_event(key(KeyCode::Home)));
+    CHECK(selection->current_row() == 2);
+    REQUIRE(table->handle_key_event(key(KeyCode::Down)));
+    CHECK(selection->current_row() == 1);
+    table->sort_by_column(0, DataTableSortDirection::Descending);
+    CHECK(selection->current_row() == 1);
+    REQUIRE(table->handle_key_event(key(KeyCode::Home)));
+    CHECK(selection->current_row() == 0);
+    REQUIRE(table->handle_key_event(key(KeyCode::Down)));
+    CHECK(selection->current_row() == 1);
+    REQUIRE(table->handle_key_event(key(KeyCode::Right, Modifiers::Ctrl)));
+    REQUIRE(table->handle_key_event(key(KeyCode::Right, Modifiers::Ctrl | Modifiers::Shift)));
+    CHECK(table->columns()[1].width == 88);
+    REQUIRE(table->handle_mouse_event(
+        {.type = MouseEvent::Type::Press, .x = 81, .y = 12, .button = 1}));
+    REQUIRE(table->handle_mouse_event({.type = MouseEvent::Type::Move, .x = 121, .y = 12}));
+    REQUIRE(table->handle_mouse_event(
+        {.type = MouseEvent::Type::Release, .x = 121, .y = 12, .button = 1}));
+    CHECK(table->columns()[0].width == 120);
+    table->resize_column(1, 1);
+    CHECK(table->columns()[1].width == table->min_column_width());
+    CHECK(table->sort_direction() == DataTableSortDirection::Descending);
+}
 } // namespace

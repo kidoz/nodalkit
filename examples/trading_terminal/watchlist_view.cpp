@@ -52,6 +52,10 @@ WatchlistView::WatchlistView(std::shared_ptr<TradingModel> model) : model_(std::
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  return trading::format_price(model->instruments()[row].last);
+             },
+         .less =
+             [model](const nk::AbstractListModel&, std::size_t a, std::size_t b) {
+                 return model->instruments()[a].last < model->instruments()[b].last;
              }},
         {.id = "change",
          .title = "Change",
@@ -60,6 +64,16 @@ WatchlistView::WatchlistView(std::shared_ptr<TradingModel> model) : model_(std::
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  const auto& item = model->instruments()[row];
                  return format_percent(item.last, item.previous_close);
+             },
+         .less =
+             [model](const nk::AbstractListModel&, std::size_t a, std::size_t b) {
+                 const auto change = [](const Instrument& item) {
+                     return item.previous_close == 0
+                                ? 0.0
+                                : static_cast<double>(item.last - item.previous_close) /
+                                      static_cast<double>(item.previous_close);
+                 };
+                 return change(model->instruments()[a]) < change(model->instruments()[b]);
              }},
         {.id = "bid",
          .title = "Bid",
@@ -67,6 +81,10 @@ WatchlistView::WatchlistView(std::shared_ptr<TradingModel> model) : model_(std::
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  return trading::format_price(model->instruments()[row].bid);
+             },
+         .less =
+             [model](const nk::AbstractListModel&, std::size_t a, std::size_t b) {
+                 return model->instruments()[a].bid < model->instruments()[b].bid;
              }},
         {.id = "ask",
          .title = "Ask",
@@ -74,6 +92,10 @@ WatchlistView::WatchlistView(std::shared_ptr<TradingModel> model) : model_(std::
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  return trading::format_price(model->instruments()[row].ask);
+             },
+         .less =
+             [model](const nk::AbstractListModel&, std::size_t a, std::size_t b) {
+                 return model->instruments()[a].ask < model->instruments()[b].ask;
              }},
     });
     watchlist_selection_->set_current_row(0);
