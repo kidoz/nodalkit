@@ -11,14 +11,44 @@ NodalKit is an MIT-licensed alternative for C++ developers who might otherwise
 reach for Qt, offering a GTK4-inspired architecture with a productive,
 modern C++23 API. No meta-object compiler, no code generation, no build magic.
 
+## Screenshots
+
+These Windows screenshots show the `desktop_controls` and `professional_controls` examples.
+
+| [Docked inspector](docs/reference/desktop-controls.md#property-inspector-and-docking) | [Color picker](docs/reference/desktop-controls.md#forms-and-pickers) |
+| :---: | :---: |
+| ![Dark workspace with a document list and a docked property inspector](docs/screenshots/desktop-workspace-dark.webp) | ![Color picker with swatches, RGBA sliders and a hex field](docs/screenshots/desktop-color-picker.webp) |
+| **[Activity chart](docs/reference/professional-controls.md#activity-and-undo)** | **[Code and rich text](docs/reference/professional-controls.md#editors)** |
+| ![Area chart of completed tasks with line, bar, area and pie options](docs/screenshots/studio-area-chart.webp) | ![C++ editor with syntax highlighting above a rich text editor](docs/screenshots/studio-editors.webp) |
+
 <details>
-<summary>macOS</summary>
-<img src="docs/screenshots/showcase.png" alt="NodalKit showcase on macOS" width="480">
+<summary>Trading terminal on Windows</summary>
+
+The [trading terminal](examples/trading_terminal) combines a watchlist,
+a custom candlestick chart and an order form using simulated data.
+
+![Trading terminal with a price chart, volume bars and a table of filled and cancelled orders](docs/screenshots/trading-terminal.webp)
+
 </details>
 
 <details>
-<summary>Linux</summary>
-<img src="docs/screenshots/showcase-linux.png" alt="NodalKit showcase on Linux" width="480">
+<summary>Showcase on Linux, macOS and Windows</summary>
+
+**Linux (Wayland)**
+
+![Linux showcase with sidebar navigation and the Controls page selected](docs/screenshots/showcase-linux.png)
+
+**macOS**
+
+![macOS showcase with command controls, an image preview, a list and runtime actions](docs/screenshots/showcase.png)
+
+**Windows** · [Light](docs/screenshots/showcase-windows-light.webp) · [Dark](docs/screenshots/showcase-windows-dark.webp)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/showcase-windows-dark.webp">
+  <img src="docs/screenshots/showcase-windows-light.webp" alt="Windows showcase with a command field, counter, accent selector and live image preview">
+</picture>
+
 </details>
 
 ## Status
