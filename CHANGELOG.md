@@ -2,11 +2,65 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.8.1] - 2026-12-23
 
-*   Windows builds with Vulkan enabled now link directly against `vulkan-1`.
-    Applications require `vulkan-1.dll` at startup, including when using
-    DirectX. Configure with `-Dvulkan=disabled` to omit the dependency.
+The ninth patch release of the NodalKit framework. 0.8.1 keeps the widget
+tree, layout system, theming, diagnostics, accessibility bridges, and platform
+integration of 0.8.0 and changes how Windows builds link Vulkan: Vulkan-enabled
+builds now link directly against the `vulkan-1` loader, so applications require
+`vulkan-1.dll` at startup even when using DirectX; building with
+`-Dvulkan=disabled` omits the dependency. The Windows CI and installed-SDK
+checks verify executable imports and package metadata with Vulkan enabled and
+disabled.
+
+### Support Matrix for 0.8.1
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix. Vulkan-enabled builds link `vulkan-1` directly and require
+    `vulkan-1.dll` at application startup; configure with `-Dvulkan=disabled`
+    to omit the dependency.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan, Windows Vulkan, and macOS Metal remain
+    experimental and earlier in correctness confidence than the software
+    render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Changed
+*   **Windows Vulkan Linkage:** Vulkan-enabled Windows builds now link the
+    Vulkan loader through its `vulkan-1` import library, like DirectX. The
+    runtime dispatch tables and per-renderer entry-point resolution are
+    removed. Applications import `vulkan-1.dll` at startup, so a missing
+    loader prevents startup before NodalKit can select a renderer; end users
+    need the Vulkan runtime but not the development SDK. Configure with
+    `-Dvulkan=disabled` to omit the dependency.
+*   **Windows Package Metadata:** `nodalkit.pc` exports `-lvulkan-1` for
+    Vulkan-enabled builds and no Vulkan flags when Vulkan is disabled. The
+    in-tree build resolves the import library through `VULKAN_SDK` while
+    installed consumers supply their own library path, and the SDK path never
+    reaches `nodalkit.pc`.
+*   **Windows Vulkan CI:** the hosted `windows-vulkan` job checks direct
+    executable imports and portable package link flags, and runs the driver
+    failure test when the runner has a system loader. The regular Windows job
+    verifies Vulkan-disabled executables and package metadata carry no Vulkan
+    dependency.
+*   **Documentation:** the platform support reference, Windows support matrix,
+    and installed-SDK how-to document direct loader linkage, startup
+    requirements, linker setup for Visual Studio and Clang consumers, and
+    rebuilding with `-Dvulkan=disabled`.
+*   **Test Coverage:** Windows fault injection overrides import-library
+    symbols directly and covers driver and device initialization failures,
+    submission, recording, and fence-reset failures, and device loss. The
+    installed-SDK smoke check validates Vulkan-enabled and Vulkan-disabled
+    package metadata.
 
 ## [0.8.0] - 2026-12-23
 
