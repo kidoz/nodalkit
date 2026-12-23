@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+*   Windows builds with Vulkan enabled now link directly against `vulkan-1`.
+    Applications require `vulkan-1.dll` at startup, including when using
+    DirectX. Configure with `-Dvulkan=disabled` to omit the dependency.
+
 ## [0.8.0] - 2026-12-23
 
 The eighth normal release of the NodalKit framework. 0.8.0 keeps the widget

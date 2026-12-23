@@ -88,8 +88,7 @@ endif
 vulkan_test_args = []
 vulkan_test_sources = files('vulkan_renderer_test.cpp')
 if host_system == 'windows' and vulkan_enabled
-    # The test resolver replaces one object from the static archive. No fault
-    # switches or layer overrides are compiled into the installed library.
+    # Only the test executable overrides Vulkan calls to inject failures.
     vulkan_test_sources += files('win32_vulkan_faults.cpp')
     vulkan_test_args += vulkan_args + ['-DNK_TEST_WIN32_VULKAN']
 endif
@@ -102,8 +101,8 @@ test('vulkan_renderer', test_python,
     args : [renderer_test_runner, test_vulkan_renderer], timeout : 120)
 
 if host_system == 'windows' and vulkan_enabled
-    foreach fault : ['loader', 'driver', 'dispatch', 'submit', 'device-lost', 'reset-fence', 'record']
-        startup = fault in ['loader', 'driver', 'dispatch']
+    foreach fault : ['driver', 'device', 'submit', 'device-lost', 'reset-fence', 'record']
+        startup = fault in ['driver', 'device']
         test('vulkan_failure_' + fault, test_python,
             args : [renderer_test_runner, test_vulkan_renderer,
                     startup ? 'Win32 Vulkan startup falls back to software' : 'Vulkan recovers after a failed frame'],

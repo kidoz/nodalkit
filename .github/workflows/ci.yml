@@ -182,15 +182,26 @@ jobs:
           "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
       - run: meson setup build-vk --buildtype=release -Dvulkan=enabled
       - run: meson compile -C build-vk test_renderer test_vulkan_renderer
-      - name: Check startup without a loader or driver
-        run: meson test -C build-vk --print-errorlogs vulkan_failure_loader vulkan_failure_driver
-      - name: Verify the application has no Vulkan import or SDK link flags
+      - name: Verify direct Vulkan imports and portable link flags
         shell: pwsh
         run: |
-          $imports = llvm-readobj --coff-imports build-vk/tests/test_renderer.exe
-          if ($LASTEXITCODE -or $imports -match 'vulkan-1.dll') { throw 'Unexpected import table' }
+          $imports = llvm-readobj --coff-imports build-vk/tests/test_renderer.exe | Out-String
+          if ($LASTEXITCODE -or $imports -notmatch 'Name: vulkan-1\.dll' -or
+              $imports -notmatch 'Symbol: vkCreateWin32SurfaceKHR' -or
+              $imports -notmatch 'Symbol: vkQueueSubmit') { throw 'Missing direct Vulkan imports' }
           $pc = Get-Content build-vk/meson-private/nodalkit.pc -Raw
-          if ($pc -match 'vulkan-1' -or $pc.Contains($env:VULKAN_SDK)) { throw 'Vulkan SDK leaked into nodalkit.pc' }
+          if ($pc -notmatch '-lvulkan-1\b' -or
+              $pc.Replace('\', '/').Contains($env:VULKAN_SDK.Replace('\', '/'))) {
+            throw 'Expected a portable Vulkan link flag in nodalkit.pc'
+          }
+      - name: Check driver failure when the runner has a Vulkan loader
+        shell: pwsh
+        run: |
+          if (Test-Path "$env:SystemRoot/System32/vulkan-1.dll") {
+            meson test -C build-vk --print-errorlogs vulkan_failure_driver
+          } else {
+            Write-Host 'No system Vulkan loader. The hardware job covers driver failure.'
+          }
 
   # Requires an interactive desktop, GPU driver, validation SDK, Clang and Meson.
   windows-vulkan-gpu:
@@ -249,6 +260,15 @@ jobs:
         run: meson setup build --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
       - name: Build
         run: meson compile -C build
+      - name: Verify Vulkan-disabled applications have no Vulkan dependency
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $imports = llvm-readobj --coff-imports build/tests/test_renderer.exe
+          if ($LASTEXITCODE -or $imports -match 'vulkan-1\.dll') { throw 'Unexpected Vulkan import' }
+          if (Select-String -Path build/meson-private/nodalkit.pc -Pattern 'vulkan-1') {
+            throw 'Unexpected Vulkan link flag'
+          }
       - name: Test
         run: meson test -C build --print-errorlogs
       - name: Install

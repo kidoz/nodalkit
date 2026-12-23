@@ -26,7 +26,7 @@ package config module in 0.x.
 | -------- | ----------------- | ------- | ---------------------------------- |
 | Linux Wayland | `libNodalKit.so` | Shared | `wayland-client`, `xkbcommon`, `freetype2`, `fontconfig`, `harfbuzz`, `gio-2.0`. On most distributions these come in the matching `-dev` packages. |
 | macOS | `libNodalKit.dylib` | Shared | Nothing extra. The dylib links the Cocoa, CoreGraphics, CoreText, Metal, QuartzCore, and UniformTypeIdentifiers frameworks, and downstream applications pick them up automatically. |
-| Windows | Static library; the exact filename is toolchain-dependent and the current clang-based build emits `libNodalKit.a` | Static | Nothing extra when consuming through `pkg-config`. The generated `nodalkit.pc` includes `user32`, `gdi32`, `advapi32`, `dwmapi`, `ole32`, `shcore`, `imm32`, `uiautomationcore`, `dwrite`, `d3d11`, `d3d12`, `d3dcompiler`, and `dxgi`. Vulkan-enabled builds load the system Vulkan loader on demand and export no Vulkan link or include flags. |
+| Windows | Static library; the exact filename is toolchain-dependent and the current clang-based build emits `libNodalKit.a` | Static | The generated `nodalkit.pc` includes `user32`, `gdi32`, `advapi32`, `dwmapi`, `ole32`, `shcore`, `imm32`, `uiautomationcore`, `dwrite`, `d3d11`, `d3d12`, `d3dcompiler`, and `dxgi`. Vulkan-enabled builds also export `-lvulkan-1` and require `vulkan-1.dll` at application startup. |
 
 ## Build requirements
 
@@ -36,7 +36,7 @@ package config module in 0.x.
 | Compiler | C++23. |
 | `pkg-config` or `pkgconf` | Required for downstream SDK consumption. |
 | Windows SDK | Win32, DWM, Shell, IMM, UI Automation, DirectWrite, D3D11, D3D12, D3DCompiler, DXGI, and COM development libraries. The primary Windows host uses `clang++` with `lld-link`; MSVC `cl` (VS 2022 17.2+) also builds and passes the suite — see the [Windows support matrix](windows-support-matrix.md). |
-| Vulkan (optional) | Windows builds need the Vulkan headers and `glslangValidator`. Linux also needs the Vulkan development library. The default `-Dvulkan=auto` omits this renderer if a prerequisite is missing. |
+| Vulkan (optional) | Windows and Linux builds need the Vulkan headers, loader development library and `glslangValidator`. The default `-Dvulkan=auto` omits this renderer if a prerequisite is missing. |
 
 ## Render backends
 

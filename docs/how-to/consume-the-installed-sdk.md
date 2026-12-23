@@ -17,10 +17,12 @@ package config module in 0.x. If you need CMake integration, invoke
   D3DCompiler, DXGI, and COM development libraries. The current Windows
   development host uses `clang++` with `lld-link`, but consumers should rely
   on the compiler and linker flags exported by `nodalkit.pc`.
-- Windows consumers can link a Vulkan-enabled NodalKit SDK without a Vulkan
-  SDK or import library. The renderer loads the system `vulkan-1.dll` on
-  demand. Building NodalKit itself with `-Dvulkan=enabled` requires Vulkan
-  headers and `glslangValidator` on Windows. See
+- For a Vulkan-enabled Windows SDK, `nodalkit.pc` exports `-lvulkan-1`.
+  Make `vulkan-1.lib` available to the linker. In a Visual Studio developer
+  shell for x64, use `$env:LIB = "$env:VULKAN_SDK\Lib;$env:LIB"`. With
+  standalone Clang, add `-L"$env:VULKAN_SDK\Lib"` to your link command.
+  Applications require `vulkan-1.dll` at startup even when using DirectX.
+  Build NodalKit with `-Dvulkan=disabled` to omit this dependency. See
   [Vulkan on Windows](../reference/windows-support-matrix.md#vulkan-on-windows).
 
 Per-platform library names and transitive link requirements are listed in

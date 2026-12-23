@@ -1084,7 +1084,7 @@ TEST_CASE("Vulkan batches uploads and reuses streaming image allocations", "[vul
 TEST_CASE("Win32 Vulkan startup falls back to software", "[.][vulkan][recovery]") {
     const auto* fault = std::getenv("NK_TEST_VULKAN_FAULT");
     REQUIRE(fault);
-    if (std::string_view(fault) == "dispatch" && !native_vulkan_available()) {
+    if (std::string_view(fault) == "device" && !native_vulkan_available()) {
         SKIP("Requires a Vulkan device");
     }
     VulkanEnvironment environment;

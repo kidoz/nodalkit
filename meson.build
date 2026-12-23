@@ -386,13 +386,14 @@ elif host_system == 'windows'
     nk_pkgconfig_private_deps += nk_windows_system_deps
 endif
 
-# Win32 resolves entry points at runtime. Keep SDK headers private to the
-# build and never propagate a Vulkan import library to static consumers.
+# Windows links the Vulkan loader through its import library, like DirectX.
 vulkan_option = get_option('vulkan').require(
     host_system in ['linux', 'windows'],
     error_message : 'Vulkan is supported on Linux and Windows only',
 )
 vulkan_enabled = false
+nk_consumer_deps = []
+nk_pkgconfig_libs = []
 if not vulkan_option.disabled()
     vulkan_bin_dirs = []
     if host_system == 'windows'
@@ -400,12 +401,16 @@ if not vulkan_option.disabled()
         sdk = run_command(python, '-c', 'import os; print(os.getenv("VULKAN_SDK", ""))',
                           check : true).stdout().strip()
         vulkan_args = []
+        vulkan_lib_dirs = []
         if sdk != ''
             vulkan_args += '-I' + (sdk / 'Include')
             vulkan_bin_dirs += sdk / 'Bin'
+            vulkan_lib_dirs += sdk / (host_cpu == 'x86' ? 'Lib32' : 'Lib')
         endif
-        have_vulkan = cpp_compiler.has_header('vulkan/vulkan.h', args : vulkan_args,
-                                              required : vulkan_option)
+        vulkan_dep = cpp_compiler.find_library('vulkan-1', dirs : vulkan_lib_dirs,
+                                               required : vulkan_option)
+        have_vulkan = vulkan_dep.found() and cpp_compiler.has_header('vulkan/vulkan.h',
+            args : vulkan_args, required : vulkan_option)
     else
         vulkan_dep = dependency('vulkan', required : vulkan_option)
         have_vulkan = vulkan_dep.found()
@@ -430,7 +435,10 @@ if vulkan_enabled
     nk_cpp_args += ['-DNK_HAVE_VULKAN']
     if host_system == 'windows'
         nk_cpp_args += vulkan_args
-        nk_sources += files('src/render/win32_vulkan_loader.cpp')
+        # find_library can return an absolute SDK path. Use it for in-tree
+        # links only and let installed consumers supply their own library path.
+        nk_consumer_deps += vulkan_dep
+        nk_pkgconfig_libs += '-lvulkan-1'
     else
         nk_deps += vulkan_dep
     endif
@@ -509,6 +517,7 @@ endif
 nk_dep = declare_dependency(
     include_directories : [nk_inc, include_directories('.')],
     link_with : nk_lib,
+    dependencies : nk_consumer_deps,
     sources : [nk_version_h],
 )
 
@@ -522,7 +531,7 @@ install_data(nk_version_h,
 )
 
 pkgconfig.generate(
-    libraries : nk_lib,
+    libraries : [nk_lib] + nk_pkgconfig_libs,
     libraries_private : nk_pkgconfig_private_deps,
     filebase : 'nodalkit',
     name : 'NodalKit',

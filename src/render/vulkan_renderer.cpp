@@ -9,8 +9,6 @@
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
-#define VK_NO_PROTOTYPES
-#include "win32_vulkan_dispatch.h"
 #endif
 
 #include "vulkan_image_frag_spv.h"
@@ -40,7 +38,6 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
-#include <vulkan/vulkan.h>
 #if defined(__linux__)
 #include <wayland-client-core.h>
 #elif defined(_WIN32)
@@ -52,6 +49,7 @@
 #endif
 #include <windows.h>
 #endif
+#include <vulkan/vulkan.h>
 
 namespace nk {
 
@@ -579,11 +577,7 @@ choose_surface_transform(const VkSurfaceCapabilitiesKHR& capabilities) {
     });
 }
 
-#if defined(_WIN32)
-class VulkanRenderer final : public Renderer, private Win32VulkanDispatch {
-#else
 class VulkanRenderer final : public Renderer {
-#endif
 public:
     VulkanRenderer() : software_(std::make_unique<SoftwareRenderer>()) {}
 
@@ -654,12 +648,6 @@ public:
             .ppEnabledExtensionNames = instance_extensions,
         };
 
-#if defined(_WIN32)
-        if (!load_global()) {
-            NK_LOG_WARN("VulkanRenderer", "The system Vulkan loader is unavailable");
-            return false;
-        }
-#endif
         if (!vk_ok(vkCreateInstance(&instance_info, nullptr, &instance_), "vkCreateInstance")) {
             destroy_context();
             return false;
@@ -681,13 +669,6 @@ public:
             return false;
         }
 #elif defined(_WIN32)
-        if (!load_instance(instance_)) {
-            if (vkDestroyInstance) {
-                vkDestroyInstance(instance_, nullptr);
-            }
-            instance_ = VK_NULL_HANDLE;
-            return false;
-        }
         const VkWin32SurfaceCreateInfoKHR win32_surface_info = {
             .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
             .pNext = nullptr,
@@ -1863,13 +1844,6 @@ private:
             return false;
         }
 
-#if defined(_WIN32)
-        if (!load_device(device_)) {
-            vkDestroyDevice(device_, nullptr);
-            device_ = VK_NULL_HANDLE;
-            return false;
-        }
-#endif
         physical_device_ = candidate;
         queue_family_index_ = family;
         incremental_present_supported_ = incremental;
@@ -4817,18 +4791,14 @@ bool win32_vulkan_available() {
     // A loader may be installed without any driver. Avoid creating a throwaway
     // instance on every window selection. Attachment still checks the actual surface.
     static const bool available = [] {
-        const auto entry = win32_vulkan_entry();
-        if (!entry) {
-            return false;
-        }
-        const auto enumerate = std::bit_cast<PFN_vkEnumerateInstanceExtensionProperties>(
-            entry(VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties"));
         uint32_t count = 0;
-        if (!enumerate || enumerate(nullptr, &count, nullptr) != VK_SUCCESS || count == 0) {
+        if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS ||
+            count == 0) {
             return false;
         }
         std::vector<VkExtensionProperties> extensions(count);
-        return enumerate(nullptr, &count, extensions.data()) == VK_SUCCESS &&
+        return vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()) ==
+                   VK_SUCCESS &&
                has_extension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) &&
                has_extension(extensions, VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
     }();

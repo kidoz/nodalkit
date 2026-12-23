@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -82,7 +83,7 @@ def expand_pc_value(value: str, variables: dict[str, str]) -> str:
     return expanded
 
 
-def validate_install(prefix: Path, host_system: str) -> Path:
+def validate_install(prefix: Path, host_system: str, vulkan: str) -> Path:
     include_header = prefix / "include" / "nk" / "platform" / "application.h"
     if not include_header.exists():
         raise SystemExit(f"missing installed header: {include_header}")
@@ -103,8 +104,12 @@ def validate_install(prefix: Path, host_system: str) -> Path:
     if host_system == "windows":
         metadata = pc_path.read_text(encoding="utf-8").replace("\\", "/").lower()
         sdk = os.environ.get("VULKAN_SDK", "").replace("\\", "/").lower()
-        if "vulkan-1" in metadata or (sdk and sdk in metadata):
-            raise SystemExit("nodalkit.pc leaks a Windows Vulkan build dependency")
+        if sdk and sdk in metadata:
+            raise SystemExit("nodalkit.pc contains the build machine's Vulkan SDK path")
+        if vulkan == "enabled" and "-lvulkan-1" not in libs.split():
+            raise SystemExit("nodalkit.pc missing the Vulkan loader link flag")
+        if vulkan == "disabled" and "vulkan-1" in metadata:
+            raise SystemExit("Vulkan-disabled nodalkit.pc links the Vulkan loader")
         required_libs += [
             "-luser32",
             "-lgdi32",
@@ -257,11 +262,18 @@ def main() -> int:
     run([meson, "install", "-C", str(sdk_build_dir), "--skip-subprojects=catch2"])
 
     host_system = host_system_from_intro(sdk_build_dir)
-    pc_path = validate_install(prefix, host_system)
+    pc_path = validate_install(prefix, host_system, args.vulkan)
 
     env = os.environ.copy()
-    if host_system == "windows":
-        env.pop("VULKAN_SDK", None)
+    if host_system == "windows" and args.vulkan != "disabled" and env.get("VULKAN_SDK"):
+        machines = sdk_build_dir / "meson-info" / "intro-machines.json"
+        cpu = json.loads(machines.read_text(encoding="utf-8"))["host"]["cpu_family"]
+        lib_dir = Path(env["VULKAN_SDK"]) / ("Lib32" if cpu == "x86" else "Lib")
+        # Creating LIB in a plain Clang shell disables CRT autodetection.
+        if env.get("LIB"):
+            env["LIB"] = str(lib_dir) + os.pathsep + env["LIB"]
+        else:
+            env["LDFLAGS"] = f'{env.get("LDFLAGS", "")} -L"{lib_dir}"'.strip()
     env["PKG_CONFIG_PATH"] = str(pc_path.parent)
     if shutil.which("pkg-config") is None and shutil.which("pkgconf") is None:
         create_pkg_config_shim(shim_dir, pc_path)
