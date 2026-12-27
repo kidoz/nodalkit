@@ -23,6 +23,7 @@
 #include <nk/platform/windows_interop.h>
 #include <nk/widgets/box.h>
 #include <nk/widgets/button.h>
+#include <nk/widgets/calendar.h>
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/context_menu.h>
@@ -504,6 +505,32 @@ TEST_CASE("Win32 UIA selection drives tabs", "[windows][uia]") {
     CHECK(tabs->selected_index() == 1);
     require_ok(item->get_CurrentIsSelected(&is_selected));
     CHECK(is_selected == TRUE);
+}
+
+TEST_CASE("Win32 UIA reports the current calendar day and accepts a day selection",
+          "[windows][uia]") {
+    nk::Application app(0, nullptr);
+    nk::Window window({.title = "UIA calendar probe", .width = 360, .height = 300});
+    auto cal = nk::Calendar::create();
+    cal->set_selected_date({2024, 2, 28});
+    cal->set_displayed_month(2024, 2);
+    window.set_child(cal);
+    window.present();
+    REQUIRE(app.event_loop().poll());
+    UiaClient uia;
+    ComPtr<IUIAutomationElement> element;
+    require_ok(uia.get()->ElementFromHandle(nk::window_hwnd(window), &element));
+    auto day = uia.find_by_name(element.Get(), "2024-02-29");
+    REQUIRE(day != nullptr);
+    ComPtr<IUnknown> unknown;
+    require_ok(day->GetCurrentPattern(UIA_SelectionItemPatternId, unknown.GetAddressOf()));
+    ComPtr<IUIAutomationSelectionItemPattern> item;
+    require_ok(unknown.As(&item));
+    require_ok(item->Select());
+    CHECK(cal->selected_date() == nk::Date{2024, 2, 29});
+    BOOL selected = FALSE;
+    require_ok(item->get_CurrentIsSelected(&selected));
+    CHECK(selected == TRUE);
 }
 
 TEST_CASE("Win32 UIA combo boxes expand and collapse", "[windows][uia]") {

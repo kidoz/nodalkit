@@ -591,6 +591,21 @@ TEST_CASE("Calendar validates dates and navigates Gregorian boundaries", "[widge
     CHECK(selected.size() == 4);
 }
 
+TEST_CASE("Calendar pages clamp to leap days and cross year boundaries", "[widgets][calendar]") {
+    auto cal = nk::Calendar::create();
+    cal->set_selected_date({2024, 1, 31});
+    cal->set_displayed_month(2024, 1);
+    REQUIRE(
+        cal->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::PageDown}));
+    CHECK(cal->selected_date() == nk::Date{2024, 2, 29});
+    CHECK(cal->accessible()->value() == "2024-02-29");
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(
+            cal->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::PageUp}));
+    }
+    CHECK(cal->selected_date() == nk::Date{2023, 12, 29});
+}
+
 TEST_CASE("Calendar selects dates and navigates months with wraparound", "[widgets][calendar]") {
     auto cal = nk::Calendar::create();
 

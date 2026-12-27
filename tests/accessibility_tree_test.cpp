@@ -10,6 +10,7 @@
 #include <nk/platform/window.h>
 #include <nk/runtime/event_loop.h>
 #include <nk/widgets/button.h>
+#include <nk/widgets/calendar.h>
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/context_menu.h>
@@ -781,4 +782,30 @@ TEST_CASE("Focus restoration falls back when the initiating control has been det
     dialog->close();
     CHECK(nk::has_flag(first->state_flags(), nk::StateFlags::Focused));
     CHECK_FALSE(nk::has_flag(opener->state_flags(), nk::StateFlags::Focused));
+}
+
+TEST_CASE("Calendar exposes day choices, selection and month changes",
+          "[accessibility][calendar]") {
+    nk::Window window({.title = "Calendar"});
+    auto cal = nk::Calendar::create();
+    cal->set_selected_date({2024, 2, 28});
+    cal->set_displayed_month(2024, 2);
+    window.set_child(cal);
+    cal->allocate({0, 0, 224, 248});
+    nk::detail::AccessibilityTree tree(window);
+    auto grid = tree.root_children().at(0);
+    REQUIRE(tree.info(grid)->value == "2024-02-28");
+    const auto days = tree.children(grid);
+    REQUIRE(days.size() == 31);
+    CHECK(tree.info(days.front())->name == "Previous month");
+    REQUIRE(cal->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Right}));
+    CHECK(tree.info(grid)->value == "2024-02-29");
+    CHECK(nk::has_flag(tree.info(days.back())->state, nk::StateFlags::Selected));
+    REQUIRE(tree.perform(days[2], nk::AccessibleAction::Activate));
+    CHECK(cal->selected_date() == nk::Date{2024, 2, 1});
+    REQUIRE(tree.perform(days[1], nk::AccessibleAction::Activate));
+    CHECK(tree.children(grid).size() == 33);
+    CHECK(tree.info(days[2])->name == "2024-03-01");
+    cal->set_date_formatter([](nk::Date d) { return "Day " + std::to_string(d.day); });
+    CHECK(tree.info(grid)->value == "Day 1");
 }

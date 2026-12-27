@@ -82,12 +82,14 @@ void DatePicker::open() {
     }
     auto dialog = Dialog::create("Choose date");
     auto calendar = Calendar::create();
+    calendar->set_date_formatter(format_);
     const auto initial = std::clamp(date_ ? *date_ : today(), first_, last_);
     calendar->set_selected_date(initial);
     calendar->set_displayed_month(initial.year, initial.month);
     auto panel = Box::create(Orientation::Vertical, 4);
     auto hint = Label::create();
     hint->ensure_accessible().set_role(AccessibleRole::Status);
+    hint->set_text(std::string(calendar->accessible()->value()));
     panel->append(calendar);
     panel->append(hint);
     dialog->set_content(panel);
@@ -95,14 +97,20 @@ void DatePicker::open() {
     dialog->add_custom_button("Clear", 1);
     dialog->add_button("Apply", DialogResponse::Accept);
     dialog->set_default_response(DialogResponse::Accept);
-    (void)calendar->on_date_selected().connect(
-        [hint, first = first_, last = last_, weak = std::weak_ptr{dialog}](Date d) {
-            const bool ok = detail::valid_date(d) && d >= first && d <= last;
-            hint->set_text(ok ? "" : "Outside allowed dates");
-            if (auto panel = weak.lock()) {
-                panel->set_response_enabled(DialogResponse::Accept, ok);
-            }
-        });
+    (void)calendar->on_date_selected().connect([hint,
+                                                grid = std::weak_ptr{calendar},
+                                                first = first_,
+                                                last = last_,
+                                                weak = std::weak_ptr{dialog}](Date d) {
+        const bool ok = detail::valid_date(d) && d >= first && d <= last;
+        if (auto active = grid.lock()) {
+            hint->set_text(ok ? std::string(active->accessible()->value())
+                              : "Outside allowed dates");
+        }
+        if (auto panel = weak.lock()) {
+            panel->set_response_enabled(DialogResponse::Accept, ok);
+        }
+    });
     (void)dialog->on_response().connect(
         [weak = weak_from_this(), calendar](DialogResponse response) {
             if (auto self = std::static_pointer_cast<DatePicker>(weak.lock())) {
@@ -115,5 +123,6 @@ void DatePicker::open() {
             }
         });
     dialog->present(*host_window());
+    calendar->grab_focus();
 }
 } // namespace nk

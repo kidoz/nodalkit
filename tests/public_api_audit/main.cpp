@@ -78,6 +78,7 @@
 #include <nk/widgets/busy_overlay.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/button_content.h>
+#include <nk/widgets/calendar.h>
 #include <nk/widgets/chart_view.h>
 #include <nk/widgets/clamp.h>
 #include <nk/widgets/code_editor.h>
@@ -197,6 +198,8 @@ void force_symbol_references() {
     (void)&nk::SpinButton::set_minimum_digits;
     (void)&nk::Widget::capture_key_event;
     (void)&nk::StringListModel::set_item;
+    (void)&nk::Calendar::set_date_formatter;
+    (void)&nk::Calendar::allocate;
     (void)&nk::DataTable::begin_edit;
     (void)&nk::DataTable::commit_edit;
     (void)&nk::DataTable::cancel_edit;

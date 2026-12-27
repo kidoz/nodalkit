@@ -1,6 +1,10 @@
+#include "accessible_item.h"
 #include "date_utils.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <format>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
 #include <nk/render/snapshot_context.h>
@@ -69,6 +73,15 @@ const char* month_name(int month) {
 
 struct Calendar::Impl {
     Date selected_date;
+    std::function<std::string(Date)> formatter;
+    std::array<std::shared_ptr<detail::AccessibleItem>, 31> days;
+    std::shared_ptr<detail::AccessibleItem> previous, next;
+
+    std::string format(Date date) const {
+        return formatter ? formatter(date)
+                         : std::format("{:04}-{:02}-{:02}", date.year, date.month, date.day);
+    }
+
     int display_year = 2026;
     int display_month = 1;
     Signal<Date> date_selected;
@@ -76,7 +89,9 @@ struct Calendar::Impl {
 };
 
 std::shared_ptr<Calendar> Calendar::create() {
-    return std::shared_ptr<Calendar>(new Calendar());
+    auto calendar = std::shared_ptr<Calendar>(new Calendar());
+    calendar->initialize_cells();
+    return calendar;
 }
 
 Calendar::Calendar() : impl_(std::make_unique<Impl>()) {
@@ -92,13 +107,107 @@ Calendar::Calendar() : impl_(std::make_unique<Impl>()) {
 
 Calendar::~Calendar() = default;
 
+void Calendar::initialize_cells() {
+    auto navigate = [weak = weak_from_this()](bool previous) {
+        auto self = std::static_pointer_cast<Calendar>(weak.lock());
+        if (!self || !self->is_sensitive()) {
+            return false;
+        }
+        if (previous) {
+            self->go_previous_month();
+        } else {
+            self->go_next_month();
+        }
+        return true;
+    };
+    impl_->previous = detail::AccessibleItem::create(
+        "Previous month", AccessibleRole::Button, [navigate] { return navigate(true); });
+    impl_->next = detail::AccessibleItem::create(
+        "Next month", AccessibleRole::Button, [navigate] { return navigate(false); });
+    append_child(impl_->previous);
+    append_child(impl_->next);
+    for (int day = 1; day <= 31; ++day) {
+        auto item = detail::AccessibleItem::create(
+            "", AccessibleRole::GridCell, [weak = weak_from_this(), day] {
+                auto self = std::static_pointer_cast<Calendar>(weak.lock());
+                if (!self || !self->is_sensitive()) {
+                    return false;
+                }
+                Date date{self->displayed_year(), self->displayed_month(), day};
+                if (!detail::valid_date(date)) {
+                    return false;
+                }
+                self->select_day(date);
+                return true;
+            });
+        impl_->days[day - 1] = item;
+        append_child(item);
+    }
+    sync_cells();
+}
+
+void Calendar::set_date_formatter(std::function<std::string(Date)> formatter) {
+    impl_->formatter = std::move(formatter);
+    sync_cells();
+}
+
+void Calendar::sync_cells() {
+    ensure_accessible().set_value(impl_->format(selected_date()));
+    if (!impl_->previous) {
+        return;
+    }
+    const auto count = days_in_month(displayed_year(), displayed_month());
+    for (int day = 1; day <= 31; ++day) {
+        auto& item = *impl_->days[day - 1];
+        item.ensure_accessible().set_hidden(day > count);
+        if (day <= count) {
+            Date date{displayed_year(), displayed_month(), day};
+            item.ensure_accessible().set_name(impl_->format(date));
+            item.set_state_flag(StateFlags::Selected, date == selected_date());
+        }
+    }
+}
+
+void Calendar::allocate(const Rect& bounds) {
+    Widget::allocate(bounds);
+    if (!impl_->previous) {
+        return;
+    }
+    const float cell = theme_number("cell-size", 32.0F);
+    const float header = theme_number("header-height", 32.0F);
+    const float top = bounds.y + header + theme_number("dow-height", 24.0F);
+    impl_->previous->allocate({bounds.x, bounds.y, cell, header});
+    impl_->next->allocate({bounds.right() - cell, bounds.y, cell, header});
+    const int first = first_weekday(displayed_year(), displayed_month());
+    for (int i = 0; i < 31; ++i) {
+        int index = first + i;
+        impl_->days[i]->allocate(
+            {bounds.x + cell * (index % 7), top + cell * (index / 7), cell, cell});
+    }
+}
+
+void Calendar::select_day(Date date) {
+    set_displayed_month(date.year, date.month);
+    set_selected_date(date);
+    impl_->date_selected.emit(date);
+}
+
 Date Calendar::selected_date() const {
     return impl_->selected_date;
 }
 
 void Calendar::set_selected_date(Date date) {
     if (detail::valid_date(date) && impl_->selected_date != date) {
+        auto mark = [this](Date value, bool selected) {
+            if (impl_->previous && value.year == displayed_year() &&
+                value.month == displayed_month()) {
+                impl_->days[value.day - 1]->set_state_flag(StateFlags::Selected, selected);
+            }
+        };
+        mark(impl_->selected_date, false);
         impl_->selected_date = date;
+        mark(date, true);
+        ensure_accessible().set_value(impl_->format(date));
         queue_redraw();
     }
 }
@@ -118,6 +227,8 @@ void Calendar::set_displayed_month(int year, int month) {
     if (impl_->display_year != year || impl_->display_month != month) {
         impl_->display_year = year;
         impl_->display_month = month;
+        sync_cells();
+        queue_layout();
         queue_redraw();
     }
 }
@@ -193,9 +304,7 @@ bool Calendar::handle_mouse_event(const MouseEvent& event) {
         const int day_index = row * 7 + col - first_dow + 1;
         const int total_days = days_in_month(impl_->display_year, impl_->display_month);
         if (day_index >= 1 && day_index <= total_days) {
-            impl_->selected_date = Date{impl_->display_year, impl_->display_month, day_index};
-            impl_->date_selected.emit(impl_->selected_date);
-            queue_redraw();
+            select_day({displayed_year(), displayed_month(), day_index});
             return true;
         }
         return false;
@@ -261,6 +370,19 @@ bool Calendar::handle_key_event(const KeyEvent& event) {
     case KeyCode::Down:
         offset = 7;
         break;
+    case KeyCode::PageUp:
+    case KeyCode::PageDown: {
+        if (event.key == KeyCode::PageUp) {
+            go_previous_month();
+        } else {
+            go_next_month();
+        }
+        select_day(
+            {displayed_year(),
+             displayed_month(),
+             std::min(selected_date().day, days_in_month(displayed_year(), displayed_month()))});
+        return true;
+    }
     case KeyCode::Return:
         impl_->date_selected.emit(impl_->selected_date);
         return true;
@@ -276,11 +398,7 @@ bool Calendar::handle_key_event(const KeyEvent& event) {
         .day = static_cast<int>(static_cast<unsigned>(next.day())),
     };
     if (detail::valid_date(date)) {
-        impl_->selected_date = date;
-        impl_->display_year = date.year;
-        impl_->display_month = date.month;
-        queue_redraw();
-        impl_->date_selected.emit(date);
+        select_day(date);
     }
     return true;
 }
@@ -347,11 +465,10 @@ void Calendar::snapshot(SnapshotContext& ctx) const {
     const int total_days = days_in_month(impl_->display_year, impl_->display_month);
     const float grid_top = a.y + header_height + dow_height;
 
-    const Color accent_bg = theme_color("accent-color");
+    const Color accent_bg = theme_color("accent-bg", theme_color("accent-color"));
     const Color hover_bg = theme_color("hover-color", Color{0.9F, 0.92F, 0.95F, 1.0F});
     const Color day_text_color = theme_color("text-color");
-    const Color selected_text_color =
-        theme_color("selected-text-color", Color{1.0F, 1.0F, 1.0F, 1.0F});
+    const Color selected_text_color = theme_color("accent-contrast", Color{1.0F, 1.0F, 1.0F, 1.0F});
 
     const bool selected_in_view = (impl_->selected_date.year == impl_->display_year &&
                                    impl_->selected_date.month == impl_->display_month);

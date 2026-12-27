@@ -4,6 +4,7 @@
 /// @brief Month-view date picker widget.
 
 #include <compare>
+#include <functional>
 #include <memory>
 #include <nk/foundation/signal.h>
 #include <nk/ui_core/widget.h>
@@ -29,6 +30,9 @@ public:
     /// Ignore invalid Gregorian dates and years outside 1?9999.
     void set_selected_date(Date date);
 
+    /// Format dates exposed by the grid and its day cells. Empty restores ISO dates.
+    void set_date_formatter(std::function<std::string(Date)> formatter);
+
     /// The month currently displayed.
     [[nodiscard]] int displayed_month() const;
     [[nodiscard]] int displayed_year() const;
@@ -43,6 +47,7 @@ public:
 
     // --- Widget overrides ---
     [[nodiscard]] SizeRequest measure(const Constraints& constraints) const override;
+    void allocate(const Rect& bounds) override;
     bool handle_mouse_event(const MouseEvent& event) override;
     bool handle_key_event(const KeyEvent& event) override;
     [[nodiscard]] CursorShape cursor_shape() const override;
@@ -52,6 +57,9 @@ protected:
     void snapshot(SnapshotContext& ctx) const override;
 
 private:
+    void initialize_cells();
+    void sync_cells();
+    void select_day(Date date);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

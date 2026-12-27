@@ -7,13 +7,13 @@
 #include <nk/platform/window.h>
 #include <nk/render/render_node.h>
 #include <nk/render/snapshot_context.h>
-#include <nk/widgets/dialog.h>
 #include <nk/widgets/box.h>
 #include <nk/widgets/check_box.h>
 #include <nk/widgets/color_picker.h>
 #include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/date_picker.h>
+#include <nk/widgets/dialog.h>
 #include <nk/widgets/file_picker.h>
 #include <nk/widgets/filter_chip.h>
 #include <nk/widgets/form_field.h>
@@ -244,12 +244,10 @@ TEST_CASE("Date picker validates leap dates, applies edits and discards cancella
     REQUIRE(picker->set_date(Date{2024, 2, 28}));
     CHECK_FALSE(picker->set_date(Date{2024, 3, 2}));
     host.dispatch_key_event(key(KeyCode::Return));
-    host.dispatch_key_event(key(KeyCode::Tab));
     host.dispatch_key_event(key(KeyCode::Right));
     host.dispatch_key_event(key(KeyCode::Escape));
     CHECK(picker->label() == "2024-02-28");
     host.dispatch_key_event(key(KeyCode::Return));
-    host.dispatch_key_event(key(KeyCode::Tab));
     host.dispatch_key_event(key(KeyCode::Right));
     host.dispatch_key_event(key(KeyCode::Tab, Modifiers::Shift));
     host.dispatch_key_event(key(KeyCode::Return));
