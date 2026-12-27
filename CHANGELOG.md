@@ -2,11 +2,90 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-27
 
-*   NodalKit and its installed SDK now require C++20 or later. New Meson
-    builds default to C++20. To switch an existing build, run
+The ninth normal release of the NodalKit framework. 0.9.0 keeps the widget
+tree, layout system, theming, diagnostics, accessibility bridges, and platform
+integration of 0.8.1 and lowers the required C++ standard to C++20. Calendar
+days and combo box selection values reach assistive technology, custom accent
+colors keep suggested action labels legible, and data tables, wizards, charts,
+status bars, and scroll areas gain row reveal, validation recovery, grid
+labels, trailing-detail layout, and resize focus visibility. Settings and
+diagnostics parse numbers independently of the locale, and the trading terminal
+example becomes a paper trading terminal with an optional Hyperliquid feed,
+recording, and replay.
+
+### Support Matrix for 0.9.0
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix. Vulkan-enabled builds link `vulkan-1` directly and require
+    `vulkan-1.dll` at application startup; configure with `-Dvulkan=disabled`
+    to omit the dependency.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan, Windows Vulkan, and macOS Metal remain
+    experimental and earlier in correctness confidence than the software
+    render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Added
+*   **Calendar** exposes individual days and their selection state to
+    assistive technology. Page Up and Page Down move by one month, using the
+    last day of the target month when needed. `Calendar::set_date_formatter()`
+    customizes accessible dates. `DatePicker` passes its formatter to the
+    calendar and focuses it when the dialog opens.
+*   **Data tables** can scroll a source row into view with
+    `DataTable::reveal_row()`. It respects the current sort order and leaves
+    the selection unchanged.
+*   **Wizards** support clearing a validation message with
+    `Wizard::clear_error()` and customizing the final button with
+    `Wizard::set_finish_label()`. An empty label restores `Finish`.
+*   **Queued signals** copy the contents of fixed- and dynamic-extent
+    `std::span<const bool>` arguments for delivery.
+*   **ChartView** draws labeled grid lines for line, area, and bar charts.
+    Margins and label spacing adapt to the available space and text size.
+*   The **[trading terminal example](examples/trading_terminal/README.md)**
+    supports paper trading with a simulated $100,000 account. It runs offline
+    by default and keeps all orders in memory. Use `--live` for public
+    Hyperliquid data, `--live --record=FILE` to capture the feed, or
+    `--replay=FILE` for offline playback. Meson's `trading_feed` option defaults
+    to `auto` and checks for libcurl 8.13+ and nlohmann_json 3.10+. Live data
+    requires secure WebSocket support in libcurl.
+
+### Changed
+*   **NodalKit and its installed SDK** now require C++20 or later, down from
+    C++23. New Meson builds default to C++20. To switch an existing build, run
     `meson configure buildDir -Dcpp_std=c++20` before rebuilding.
+*   **FilterListModel** uses binary search to map source rows to filtered
+    rows. The event loop stores its last 256 trace entries in a ring buffer.
+    Command palette searches avoid copying each field to lowercase, and
+    action and theme lookups avoid temporary key strings.
+*   **Showcase** labels now scale with the text size. The desktop
+    gallery shows filter result counts and distinguishes duplicate titles
+    in autocomplete suggestions. The trading terminal uses hollow rising
+    candles and filled falling candles so direction is visible without color.
+
+### Fixed
+*   **Calendar** ignores invalid Gregorian dates and keeps keyboard navigation
+    within years 1 through 9999, including across leap days and year boundaries.
+*   **Combo boxes** preserve their accessible name when the selection or item
+    list changes and expose the selected text as a separate value.
+*   **Scroll areas** keep the focused widget visible when the viewport resizes.
+*   **Status bars** reserve space for trailing details on narrow windows and
+    keep the full text available to assistive technology.
+*   **Suggested actions** keep their labels legible against custom accent
+    colors in normal, hover, and pressed states.
+*   **Settings and diagnostics** read and write numbers independently of the
+    system locale. Diagnostics JSON preserves large integer IDs and counters
+    exactly and rejects values outside the destination field's range.
 
 ## [0.8.1] - 2026-12-23
 
