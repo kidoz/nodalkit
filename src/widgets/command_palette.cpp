@@ -22,13 +22,8 @@ FontDescriptor palette_font(float size = 13.0F, FontWeight weight = FontWeight::
     };
 }
 
-std::string ascii_lower(std::string_view text) {
-    std::string value;
-    value.reserve(text.size());
-    for (const char ch : text) {
-        value.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
-    }
-    return value;
+char ascii_lower(char ch) {
+    return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
 }
 
 bool command_matches(const CommandPaletteCommand& command, std::string_view lower_query) {
@@ -36,11 +31,11 @@ bool command_matches(const CommandPaletteCommand& command, std::string_view lowe
         return true;
     }
 
-    const auto query = std::string(lower_query);
-    return ascii_lower(command.id).find(query) != std::string::npos ||
-           ascii_lower(command.title).find(query) != std::string::npos ||
-           ascii_lower(command.subtitle).find(query) != std::string::npos ||
-           ascii_lower(command.category).find(query) != std::string::npos;
+    const auto matches = [lower_query](std::string_view field) {
+        return !std::ranges::search(field, lower_query, {}, ascii_lower).empty();
+    };
+    return matches(command.id) || matches(command.title) || matches(command.subtitle) ||
+           matches(command.category);
 }
 
 Rect palette_inner_rect(const CommandPalette& palette) {
@@ -583,7 +578,8 @@ void CommandPalette::snapshot(SnapshotContext& ctx) const {
 
 void CommandPalette::rebuild_filter() {
     impl_->filtered.clear();
-    const auto lower_query = ascii_lower(impl_->query);
+    auto lower_query = impl_->query;
+    std::ranges::transform(lower_query, lower_query.begin(), ascii_lower);
     for (std::size_t index = 0; index < impl_->commands.size(); ++index) {
         if (command_matches(impl_->commands[index], lower_query)) {
             impl_->filtered.push_back(index);

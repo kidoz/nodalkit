@@ -427,3 +427,21 @@ TEST_CASE("Disabling a bound button cancels its armed pointer activation", "[act
         {.type = nk::MouseEvent::Type::Release, .x = 10, .y = 10, .button = 1});
     CHECK(calls == 0);
 }
+
+TEST_CASE("Palette searches each field independently without changing display text", "[actions]") {
+    auto palette = nk::CommandPalette::create();
+    palette->set_commands({{.id = "app.config",
+                            .title = "Edit Preferences",
+                            .subtitle = "Configure project options",
+                            .category = "Tools"}});
+    for (const auto* query :
+         {"APP.", "preferences", "PROJECT OPTIONS", "toOLS", "configure project options"}) {
+        palette->set_query(query);
+        CHECK(palette->current_command() == 0);
+    }
+    CHECK(palette->commands()[0].title == "Edit Preferences");
+    palette->set_query("preferencesconfigure");
+    CHECK_FALSE(palette->current_command());
+    palette->clear_query();
+    CHECK(palette->current_command() == 0);
+}
