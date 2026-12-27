@@ -70,28 +70,16 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         profile.density = nk::ThemeDensity::Comfortable;
         profile.accent_color = nk::Color::from_rgb(38, 132, 131);
         profile.window_title = "NodalKit Showcase";
-        profile.hero_title = "NodalKit Desktop Showcase";
-        profile.hero_subtitle =
-            "A compact GNOME-first workspace for input, model/view state, and portal-friendly "
-            "raster output.";
-        profile.input_title = "Command Workspace";
-        profile.input_subtitle =
-            "Primary actions, short command entry, and a preview palette for the Wayland path.";
         profile.list_title = "List & Selection";
         profile.list_subtitle =
             "A bounded viewport keeps keyboard selection, insertion, and resize behavior visible.";
         profile.preview_title = "Preview Stage";
-        profile.preview_subtitle =
-            "Live raster output with explicit scaling, compact metadata, and a Linux-first stage.";
         profile.actions_title = "Runtime Actions";
         profile.actions_subtitle =
             "Status-first hooks for shared state, dialogs, and Wayland-era desktop flow.";
-        profile.platform_pill_text = "Wayland";
-        profile.palette_label = "Preview palette";
         profile.palette_value_prefix = "Palette: ";
         profile.preview_layout_mode = ShowcasePreviewLayoutMode::Stacked;
         profile.actions_layout_mode = ShowcaseActionsLayoutMode::Compact;
-        profile.show_hero_close_button = false;
         profile.window_width = 1240.0F;
         profile.window_height = 860.0F;
         profile.main_split_ratio = 0.42F;
@@ -105,8 +93,6 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         profile.page_padding_left = 24.0F;
         profile.scrollbar_safe_gutter = 12.0F;
         profile.page_bottom_spacer_height = 0.0F;
-        profile.hero_min_height = 104.0F;
-        profile.hero_natural_height = 112.0F;
         profile.command_stage_min_height = 82.0F;
         profile.command_stage_natural_height = 86.0F;
         profile.counter_stage_min_height = 102.0F;
@@ -133,22 +119,12 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         profile.density = nk::ThemeDensity::Standard;
         profile.accent_color = nk::Color::from_rgb(57, 115, 196);
         profile.window_title = "NodalKit Showcase";
-        profile.hero_title = "NodalKit Linux Showcase";
-        profile.hero_subtitle =
-            "A shared showcase shell tuned for a denser X11-style desktop presentation.";
-        profile.input_title = "Command Workspace";
-        profile.input_subtitle =
-            "Primary actions and short-form controls in a denser Linux profile.";
         profile.list_title = "List & Selection";
         profile.list_subtitle =
             "Selection, insertion, and viewport behavior remain visible in the compact shell.";
         profile.preview_title = "Preview Stage";
-        profile.preview_subtitle =
-            "Live raster output with explicit scaling in the Linux compatibility profile.";
         profile.actions_title = "Runtime Actions";
         profile.actions_subtitle = "Shared runtime hooks and modal flow in a more compact shell.";
-        profile.platform_pill_text = "X11";
-        profile.show_hero_close_button = false;
         profile.window_width = 1200.0F;
         profile.window_height = 820.0F;
         profile.main_split_ratio = 0.45F;
@@ -165,24 +141,14 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         profile.density = nk::ThemeDensity::Standard;
         profile.accent_color = nk::Color::from_rgb(18, 116, 191);
         profile.window_title = "NodalKit Showcase";
-        profile.hero_title = "NodalKit macOS Showcase";
-        profile.hero_subtitle =
-            "A calmer desktop shell for command flow, preview surfaces, and live runtime state.";
-        profile.input_title = "Command Studio";
-        profile.input_subtitle =
-            "Primary actions, quick entry, and selection controls with a roomier shell.";
         profile.list_title = "List & Selection";
         profile.list_subtitle =
             "A document-style viewport keeps selection and insertion behavior visible.";
         profile.preview_title = "Preview Stage";
-        profile.preview_subtitle =
-            "Live raster output with a more spacious inspection column and explicit scaling.";
         profile.actions_title = "Runtime Actions";
         profile.actions_subtitle =
             "Status-first runtime hooks for shared state, dialogs, and desktop flow.";
-        profile.platform_pill_text = "macOS";
         profile.stage_chrome = false;
-        profile.show_hero_close_button = false;
         profile.window_width = 1280.0F;
         profile.window_height = 1020.0F;
         profile.main_split_ratio = 0.45F;
@@ -200,20 +166,19 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         profile.density = nk::ThemeDensity::Standard;
         profile.accent_color = nk::Color::from_rgb(0, 95, 184);
         profile.window_title = "NodalKit Showcase";
-        profile.hero_title = "NodalKit Windows Showcase";
-        profile.hero_subtitle = "A Windows shell for commands, preview, and live runtime status.";
-        profile.input_title = "Command Workspace";
-        profile.input_subtitle =
-            "Primary actions, command entry, and preset controls in a Windows shell.";
         profile.list_title = "List & Selection";
         profile.list_subtitle = "A bounded list viewport keeps keyboard selection visible.";
         profile.preview_title = "Preview Stage";
-        profile.preview_subtitle = "Live raster output with explicit scaling and compact metadata.";
         profile.actions_title = "Runtime Actions";
         profile.actions_subtitle = "Shared runtime hooks for status changes, state, and dialogs.";
-        profile.platform_pill_text = "Windows";
         profile.preview_layout_mode = ShowcasePreviewLayoutMode::Stacked;
-        profile.show_hero_close_button = false;
+        profile.stage_chrome = false;
+        profile.command_stage_padding = 0;
+        profile.counter_stage_padding = 0;
+        profile.palette_stage_padding = 0;
+        profile.command_stage_natural_height = profile.command_stage_min_height = 0;
+        profile.counter_stage_natural_height = profile.counter_stage_min_height = 0;
+        profile.palette_stage_natural_height = profile.palette_stage_min_height = 0;
         profile.window_width = 1320.0F;
         profile.window_height = 860.0F;
         profile.main_split_ratio = 0.45F;
@@ -228,7 +193,6 @@ ShowcaseProfile make_showcase_profile(const nk::SystemPreferences& system_prefer
         break;
     case ShowcasePlatformFlavor::Generic:
         profile.flavor = ShowcasePlatformFlavor::Generic;
-        profile.platform_pill_text = "Generic";
         break;
     }
 

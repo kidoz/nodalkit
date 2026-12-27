@@ -145,3 +145,22 @@ TEST_CASE("Showcase stacks columns that cannot fit their controls", "[showcase][
         CHECK(right->allocation().bottom() <= size.natural_height);
     }
 }
+
+TEST_CASE("Showcase labels and badges adapt to text and live scale changes", "[showcase][layout]") {
+    const auto previous = nk::Theme::active();
+    auto theme = std::make_shared<nk::Theme>("Label scale");
+    nk::Theme::set_active(theme);
+    auto label = FieldLabel::create("Live image");
+    auto badge = StatusPill::create("100 items");
+    auto title = SectionTitle::create("List");
+    const auto small = label->measure({});
+    const auto pill = badge->measure({});
+    const auto before = title->measure({});
+    title->set_text("List and selection");
+    CHECK(title->measure({}).natural_width > before.natural_width);
+    theme->set_token("text-scale", 2.0F);
+    CHECK(label->measure({}).natural_width > small.natural_width);
+    CHECK(badge->measure({}).natural_width > pill.natural_width);
+    CHECK(badge->measure({}).natural_height > pill.natural_height);
+    nk::Theme::set_active(previous);
+}

@@ -32,28 +32,21 @@ struct ShowcaseProfile {
     nk::ThemeDensity density = nk::ThemeDensity::Comfortable;
     nk::Color accent_color = nk::Color::from_rgb(38, 132, 131);
     std::string window_title = "NodalKit Showcase";
-    std::string hero_title = "NodalKit Desktop Showcase";
-    std::string hero_subtitle =
-        "A compact workspace for inputs, model/view state, and live raster output.";
-    std::string input_title = "Command Workspace";
-    std::string input_subtitle = "Primary actions, short command entry, and accent selection.";
+    std::string input_title = "Controls";
+    std::string input_subtitle = "Try text entry, buttons and a list of colors.";
     std::string list_title = "List & Selection";
     std::string list_subtitle =
         "A bounded viewport keeps selection and insertion behavior visible.";
     std::string preview_title = "Preview Stage";
-    std::string preview_subtitle =
-        "Live raster output with deliberate surface priority and explicit scaling.";
+    std::string preview_subtitle = "Compare the edges and gradients in each scale mode.";
     std::string actions_title = "Runtime Actions";
     std::string actions_subtitle = "Status-first runtime hooks for shared state and modal flow.";
-    std::string platform_pill_text = "Generic";
     std::string ready_segment = "Ready";
-    std::string palette_label = "Accent preset";
+    std::string palette_label = "Color choice";
     std::string palette_value_prefix = "Selected: ";
     ShowcasePreviewLayoutMode preview_layout_mode = ShowcasePreviewLayoutMode::Split;
     ShowcaseActionsLayoutMode actions_layout_mode = ShowcaseActionsLayoutMode::Expanded;
-    bool show_hero_close_button = false;
-    // Whether inset stages draw their gray panel + border. macOS grouped
-    // forms flatten one surface level, so it turns the chrome off there (R7).
+    // Allow platform profiles to group controls directly on the parent surface.
     bool stage_chrome = true;
     float window_width = 1180.0F;
     float window_height = 760.0F;
@@ -68,8 +61,6 @@ struct ShowcaseProfile {
     float page_padding_left = 16.0F;
     float scrollbar_safe_gutter = 0.0F;
     float page_bottom_spacer_height = 34.0F;
-    float hero_min_height = 120.0F;
-    float hero_natural_height = 132.0F;
     float command_stage_min_height = 92.0F;
     float command_stage_natural_height = 96.0F;
     float command_stage_padding = 14.0F;

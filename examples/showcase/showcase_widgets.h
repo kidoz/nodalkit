@@ -646,7 +646,27 @@ private:
     }
 };
 
-class SectionTitle : public nk::Widget {
+class SingleLineText : public nk::Widget {
+protected:
+    nk::Size text_size(const std::string& text, const nk::FontDescriptor& font) const {
+        const float scale = theme_number("text-scale", 1.0F);
+        if (!cached_size_ || font_size_ != font.size || scale_ != scale) {
+            cached_size_ = measure_text(text, font);
+            font_size_ = font.size;
+            scale_ = scale;
+        }
+        return *cached_size_;
+    }
+
+    void invalidate_text() { cached_size_.reset(); }
+
+private:
+    mutable std::optional<nk::Size> cached_size_;
+    mutable float font_size_ = 0;
+    mutable float scale_ = 0;
+};
+
+class SectionTitle : public SingleLineText {
 public:
     static std::shared_ptr<SectionTitle> create(std::string text) {
         return std::shared_ptr<SectionTitle>(new SectionTitle(std::move(text)));
@@ -655,6 +675,7 @@ public:
     void set_text(std::string text) {
         if (text_ != text) {
             text_ = std::move(text);
+            invalidate_text();
             sync_accessible();
             queue_layout();
             queue_redraw();
@@ -662,20 +683,16 @@ public:
     }
 
     [[nodiscard]] nk::SizeRequest measure(const nk::Constraints& /*constraints*/) const override {
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float height = std::max(28.0F, cached_size_->height);
-        return {cached_size_->width, height, cached_size_->width, height};
+        const auto size = text_size(text_, font_descriptor());
+        const float height = std::max(28.0F, size.height);
+        return {size.width, height, size.width, height};
     }
 
 protected:
     void snapshot(nk::SnapshotContext& ctx) const override {
         const auto a = allocation();
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float text_y = a.y + std::max(0.0F, (a.height - cached_size_->height) * 0.5F);
+        const auto size = text_size(text_, font_descriptor());
+        const float text_y = a.y + std::max(0.0F, (a.height - size.height) * 0.5F);
         ctx.add_text({a.x, text_y},
                      text_,
                      theme_color("text-color", nk::Color{0.14F, 0.16F, 0.19F, 1.0F}),
@@ -704,7 +721,6 @@ private:
     }
 
     std::string text_;
-    mutable std::optional<nk::Size> cached_size_;
 };
 
 class SecondaryText : public nk::Widget {
@@ -805,7 +821,7 @@ private:
     mutable std::vector<std::pair<float, showcase_detail::WrappedTextLayout>> cached_layouts_;
 };
 
-class FieldLabel : public nk::Widget {
+class FieldLabel : public SingleLineText {
 public:
     static std::shared_ptr<FieldLabel> create(std::string text) {
         return std::shared_ptr<FieldLabel>(new FieldLabel(std::move(text)));
@@ -814,28 +830,24 @@ public:
     void set_text(std::string text) {
         if (text_ != text) {
             text_ = std::move(text);
+            invalidate_text();
             sync_accessible();
-            cached_size_.reset();
             queue_layout();
             queue_redraw();
         }
     }
 
     [[nodiscard]] nk::SizeRequest measure(const nk::Constraints& /*constraints*/) const override {
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float height = std::max(18.0F, cached_size_->height);
-        return {cached_size_->width, height, cached_size_->width, height};
+        const auto size = text_size(text_, font_descriptor());
+        const float height = std::max(18.0F, size.height);
+        return {size.width, height, size.width, height};
     }
 
 protected:
     void snapshot(nk::SnapshotContext& ctx) const override {
         const auto a = allocation();
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float text_y = a.y + std::max(0.0F, (a.height - cached_size_->height) * 0.5F);
+        const auto size = text_size(text_, font_descriptor());
+        const float text_y = a.y + std::max(0.0F, (a.height - size.height) * 0.5F);
         ctx.add_text({a.x, text_y},
                      text_,
                      theme_color("text-color", nk::Color{0.52F, 0.56F, 0.61F, 1.0F}),
@@ -864,10 +876,9 @@ private:
     }
 
     std::string text_;
-    mutable std::optional<nk::Size> cached_size_;
 };
 
-class ValueText : public nk::Widget {
+class ValueText : public SingleLineText {
 public:
     static std::shared_ptr<ValueText> create(std::string text) {
         return std::shared_ptr<ValueText>(new ValueText(std::move(text)));
@@ -876,32 +887,28 @@ public:
     void set_text(std::string text) {
         if (text_ != text) {
             text_ = std::move(text);
+            invalidate_text();
             sync_accessible();
-            cached_size_.reset();
             queue_layout();
             queue_redraw();
         }
     }
 
     [[nodiscard]] nk::SizeRequest measure(const nk::Constraints& /*constraints*/) const override {
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float height = std::max(24.0F, cached_size_->height);
-        return {cached_size_->width, height, cached_size_->width, height};
+        const auto size = text_size(text_, font_descriptor());
+        const float height = std::max(24.0F, size.height);
+        return {size.width, height, size.width, height};
     }
 
 protected:
     void snapshot(nk::SnapshotContext& ctx) const override {
         const auto a = allocation();
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float text_y = a.y + std::max(0.0F, (a.height - cached_size_->height) * 0.5F);
+        const auto size = text_size(text_, font_descriptor());
+        const float text_y = a.y + std::max(0.0F, (a.height - size.height) * 0.5F);
         add_text_elided(ctx,
                         {a.x, text_y},
                         text_,
-                        *cached_size_,
+                        size,
                         a.width,
                         theme_color("text-color", nk::Color{0.16F, 0.18F, 0.22F, 1.0F}),
                         font_descriptor());
@@ -928,7 +935,6 @@ private:
     }
 
     std::string text_;
-    mutable std::optional<nk::Size> cached_size_;
 };
 
 class SurfacePanel : public nk::Widget {
@@ -1041,7 +1047,7 @@ private:
     float padding_left_ = 16.0F;
 };
 
-class StatusPill : public nk::Widget {
+class StatusPill : public SingleLineText {
 public:
     static std::shared_ptr<StatusPill> create(std::string text, bool emphasized = false) {
         return std::shared_ptr<StatusPill>(new StatusPill(std::move(text), emphasized));
@@ -1050,42 +1056,39 @@ public:
     void set_text(std::string text) {
         if (text_ != text) {
             text_ = std::move(text);
+            invalidate_text();
             sync_accessible();
-            cached_size_.reset();
             queue_layout();
             queue_redraw();
         }
     }
 
     [[nodiscard]] nk::SizeRequest measure(const nk::Constraints& /*constraints*/) const override {
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float width = cached_size_->width + 28.0F;
-        return {width, 34.0F, width, 34.0F};
+        const auto size = text_size(text_, font_descriptor());
+        const float width = size.width + 28.0F;
+        const float height = std::max(34.0F, size.height + 12.0F);
+        return {width, height, width, height};
     }
 
 protected:
     void snapshot(nk::SnapshotContext& ctx) const override {
         const auto a = allocation();
         const auto background =
-            emphasized_ ? theme_color("accent-color", nk::Color{0.15F, 0.48F, 0.47F, 1.0F})
+            emphasized_ ? theme_color("accent-bg", theme_color("accent-color"))
                         : theme_color("surface-panel", nk::Color{0.94F, 0.96F, 0.98F, 1.0F});
         const auto border = emphasized_
-                                ? theme_color("accent-color", nk::Color{0.15F, 0.48F, 0.47F, 1.0F})
+                                ? theme_color("accent-bg", theme_color("accent-color"))
                                 : theme_color("border-color", nk::Color{0.84F, 0.87F, 0.91F, 1.0F});
         const auto text_color =
-            emphasized_ ? nk::Color{1.0F, 1.0F, 1.0F, 1.0F}
+            emphasized_ ? theme_color("accent-contrast", nk::Color::from_rgb(255, 255, 255))
                         : theme_color("text-color", nk::Color{0.28F, 0.31F, 0.36F, 1.0F});
 
         ctx.add_rounded_rect(a, background, a.height * 0.5F);
         ctx.add_border(a, border, 1.0F, a.height * 0.5F);
 
-        if (!cached_size_) {
-            cached_size_ = measure_text(text_, font_descriptor());
-        }
-        const float text_x = a.x + std::max(0.0F, (a.width - cached_size_->width) * 0.5F);
-        const float text_y = a.y + std::max(0.0F, (a.height - cached_size_->height) * 0.5F);
+        const auto size = text_size(text_, font_descriptor());
+        const float text_x = a.x + std::max(0.0F, (a.width - size.width) * 0.5F);
+        const float text_y = a.y + std::max(0.0F, (a.height - size.height) * 0.5F);
         ctx.add_text({text_x, text_y}, text_, text_color, font_descriptor());
     }
 
@@ -1111,115 +1114,6 @@ private:
 
     std::string text_;
     bool emphasized_ = false;
-    mutable std::optional<nk::Size> cached_size_;
-};
-
-class HeaderActionButton : public nk::Widget {
-public:
-    static std::shared_ptr<HeaderActionButton> create(std::string glyph,
-                                                      std::string accessible_name = {}) {
-        return std::shared_ptr<HeaderActionButton>(
-            new HeaderActionButton(std::move(glyph), std::move(accessible_name)));
-    }
-
-    nk::Signal<>& on_clicked() { return clicked_; }
-
-    [[nodiscard]] nk::SizeRequest measure(const nk::Constraints& /*constraints*/) const override {
-        return {28.0F, 28.0F, 28.0F, 28.0F};
-    }
-
-    bool handle_key_event(const nk::KeyEvent& event) override {
-        if (event.type == nk::KeyEvent::Type::Press &&
-            (event.key == nk::KeyCode::Space || event.key == nk::KeyCode::Return)) {
-            clicked_.emit();
-            return true;
-        }
-        return false;
-    }
-
-    bool handle_mouse_event(const nk::MouseEvent& event) override {
-        if (event.button != 1) {
-            return false;
-        }
-
-        switch (event.type) {
-        case nk::MouseEvent::Type::Press:
-            armed_ = allocation().contains({event.x, event.y});
-            return armed_;
-        case nk::MouseEvent::Type::Release: {
-            const bool activate = armed_ && allocation().contains({event.x, event.y});
-            armed_ = false;
-            if (activate) {
-                clicked_.emit();
-            }
-            return activate;
-        }
-        case nk::MouseEvent::Type::Move:
-        case nk::MouseEvent::Type::Enter:
-        case nk::MouseEvent::Type::Leave:
-        case nk::MouseEvent::Type::Scroll:
-        case nk::MouseEvent::Type::DragStart:
-        case nk::MouseEvent::Type::DragUpdate:
-        case nk::MouseEvent::Type::DragEnd:
-            return false;
-        }
-
-        return false;
-    }
-
-    [[nodiscard]] nk::CursorShape cursor_shape() const override {
-        return nk::CursorShape::PointingHand;
-    }
-
-protected:
-    void snapshot(nk::SnapshotContext& ctx) const override {
-        auto a = allocation();
-        if (nk::has_flag(state_flags(), nk::StateFlags::FocusVisible)) {
-            ctx.add_rounded_rect(a, theme_color("focus-ring-color"), a.height * 0.5F + 2.0F);
-            a = {a.x + 2.0F,
-                 a.y + 2.0F,
-                 std::max(0.0F, a.width - 4.0F),
-                 std::max(0.0F, a.height - 4.0F)};
-        }
-        const auto background =
-            armed_ ? nk::Color{0.88F, 0.90F, 0.93F, 1.0F} : nk::Color{0.95F, 0.96F, 0.98F, 1.0F};
-        const auto border = theme_color("border-color", nk::Color{0.84F, 0.87F, 0.91F, 1.0F});
-        const auto text_color = theme_color("text-color", nk::Color{0.30F, 0.33F, 0.37F, 1.0F});
-        const float radius = a.height * 0.5F;
-        ctx.add_rounded_rect(a, background, radius);
-        ctx.add_border(a, border, 1.0F, radius);
-
-        const auto measured = measure_text(glyph_, glyph_font());
-        const float text_x = a.x + std::max(0.0F, (a.width - measured.width) * 0.5F);
-        const float text_y = a.y + std::max(0.0F, (a.height - measured.height) * 0.5F);
-        ctx.add_text({text_x, text_y}, glyph_, text_color, glyph_font());
-    }
-
-private:
-    HeaderActionButton(std::string glyph, std::string accessible_name)
-        : glyph_(std::move(glyph)), accessible_name_(std::move(accessible_name)) {
-        set_focusable(true);
-        auto& accessible = ensure_accessible();
-        accessible.set_role(nk::AccessibleRole::Button);
-        accessible.set_name(accessible_name_.empty() ? glyph_ : accessible_name_);
-        accessible.add_action(nk::AccessibleAction::Activate, [this] {
-            clicked_.emit();
-            return true;
-        });
-    }
-
-    static nk::FontDescriptor glyph_font() {
-        return {
-            .family = {},
-            .size = 15.0F,
-            .weight = nk::FontWeight::Medium,
-        };
-    }
-
-    std::string glyph_;
-    std::string accessible_name_;
-    nk::Signal<> clicked_;
-    bool armed_ = false;
 };
 
 class InsetStage : public nk::Widget {
@@ -1293,7 +1187,7 @@ protected:
                            corner_radius);
         }
 
-        ctx.push_rounded_clip(a, corner_radius);
+        ctx.push_rounded_clip(a, chrome_ ? corner_radius : 0.0F);
         Widget::snapshot(ctx);
         ctx.pop_container();
     }
@@ -1341,26 +1235,8 @@ public:
 protected:
     void snapshot(nk::SnapshotContext& ctx) const override {
         const auto a = allocation();
-        const float sheet_radius = 22.0F;
-        const auto sheet_bg = nk::Color{0.95F, 0.963F, 0.982F, 1.0F};
-        const auto matte_bg = nk::Color{0.89F, 0.91F, 0.95F, 1.0F};
-        const auto border = theme_color("border-color", nk::Color{0.87F, 0.89F, 0.92F, 1.0F});
-
-        nk::Rect sheet = {
-            a.x + 2.0F,
-            a.y + 2.0F,
-            std::max(0.0F, a.width - 4.0F),
-            std::max(0.0F, a.height - 4.0F),
-        };
-        ctx.add_rounded_rect(sheet, sheet_bg, sheet_radius);
-        ctx.add_border(sheet, border, 1.0F, sheet_radius);
-
-        nk::Rect matte = {
-            sheet.x + 10.0F,
-            sheet.y + 10.0F,
-            std::max(0.0F, sheet.width - 20.0F),
-            std::max(0.0F, sheet.height - 20.0F),
-        };
+        const auto matte_bg = theme_color("surface-panel", nk::Color::from_rgb(238, 238, 238));
+        const auto matte = a;
 
         if (pixels_.empty() || src_width_ <= 0 || src_height_ <= 0) {
             ctx.add_rounded_rect(matte, matte_bg, 16.0F);

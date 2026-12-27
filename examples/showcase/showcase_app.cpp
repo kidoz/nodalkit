@@ -19,6 +19,7 @@
 #include <nk/foundation/property.h>
 #include <nk/foundation/types.h>
 #include <nk/layout/breakpoint.h>
+#include <nk/layout/wrap_layout.h>
 #include <nk/model/abstract_list_model.h>
 #include <nk/model/list_model_adapters.h>
 #include <nk/model/selection_model.h>
@@ -230,7 +231,7 @@ int run_showcase(int argc, char** argv) {
     }
 
     auto status_bar = nk::StatusBar::create();
-    status_bar->set_segments({profile.ready_segment, "10 items", "Counter 0"});
+    status_bar->set_segments({profile.ready_segment});
 
     std::shared_ptr<nk::ToastOverlay> linux_toasts;
     auto show_linux_toast = [&](std::string title,
@@ -245,60 +246,38 @@ int run_showcase(int argc, char** argv) {
         }
     };
 
-    auto hero_counter_pill = StatusPill::create("Counter 0", true);
-    auto hero_items_pill = StatusPill::create("10 items");
-    auto hero_preview_pill = StatusPill::create(profile.platform_pill_text);
-    std::shared_ptr<nk::Widget> hero_close_button;
-    if (profile.show_hero_close_button) {
-        auto close_button = HeaderActionButton::create("×", "Close");
-        (void)close_button->on_clicked().connect([&] { app.quit(0); });
-        hero_close_button = close_button;
-    }
-
     auto counter_label = ValueText::create("Counter 0");
     auto increment_btn = nk::Button::create("Increment");
     increment_btn->add_style_class("suggested");
     auto decrement_btn = nk::Button::create("Decrement");
     auto reset_btn = nk::Button::create("Reset");
 
-    (void)increment_btn->on_clicked().connect([&] {
-        ++counter;
+    auto set_counter = [&](int value) {
+        counter = value;
         counter_label->set_text("Counter " + std::to_string(counter));
-        status_bar->set_segment(2, "Counter " + std::to_string(counter));
-        hero_counter_pill->set_text("Counter " + std::to_string(counter));
-    });
+        status_bar->set_segment(0, "Counter updated");
+    };
+    (void)increment_btn->on_clicked().connect([&] { set_counter(counter + 1); });
+    (void)decrement_btn->on_clicked().connect([&] { set_counter(counter - 1); });
+    (void)reset_btn->on_clicked().connect([&] { set_counter(0); });
 
-    (void)decrement_btn->on_clicked().connect([&] {
-        --counter;
-        counter_label->set_text("Counter " + std::to_string(counter));
-        status_bar->set_segment(2, "Counter " + std::to_string(counter));
-        hero_counter_pill->set_text("Counter " + std::to_string(counter));
-    });
-
-    (void)reset_btn->on_clicked().connect([&] {
-        counter = 0;
-        counter_label->set_text("Counter 0");
-        status_bar->set_segment(2, "Counter 0");
-        hero_counter_pill->set_text("Counter 0");
-    });
-
-    auto primary_counter_actions = Box::horizontal(8.0F);
+    auto primary_counter_actions = nk::WrapBox::create(8, 8);
     primary_counter_actions->append(increment_btn);
     primary_counter_actions->append(decrement_btn);
-    primary_counter_actions->append(Spacer::create());
     primary_counter_actions->append(reset_btn);
     primary_counter_actions->set_horizontal_size_policy(nk::SizePolicy::Preferred);
 
     auto input_title = SectionTitle::create(profile.input_title);
     auto input_subtitle = SecondaryText::create(profile.input_subtitle);
-    auto command_label = FieldLabel::create("Command");
+    auto command_label = FieldLabel::create("Text echo");
     auto text_field = nk::TextField::create();
     text_field->set_horizontal_size_policy(nk::SizePolicy::Expanding);
-    text_field->set_placeholder("Type a short command...");
+    text_field->set_placeholder("Type a message and press Enter");
+    text_field->ensure_accessible().set_name("Text echo");
     auto echo_result = SecondaryText::create("Echo will appear here.");
-    auto counter_caption = FieldLabel::create("Counter");
     auto combo_label = FieldLabel::create(profile.palette_label);
     auto combo = nk::ComboBox::create();
+    combo->ensure_accessible().set_name(profile.palette_label);
     combo->set_horizontal_size_policy(nk::SizePolicy::Expanding);
     combo->set_items({"Red", "Green", "Blue", "Yellow", "Cyan", "Magenta"});
     combo->set_selected_index(0);
@@ -311,7 +290,7 @@ int run_showcase(int argc, char** argv) {
 
     (void)text_field->on_activate().connect([&] {
         echo_result->set_text("Submitted: " + std::string(text_field->text()));
-        status_bar->set_segment(0, "Submitted command");
+        status_bar->set_segment(0, "Message echoed");
     });
 
     (void)combo->on_selection_changed().connect([&](int index) {
@@ -329,7 +308,6 @@ int run_showcase(int argc, char** argv) {
     command_group->append(echo_result);
 
     auto counter_group = Box::vertical(12.0F);
-    counter_group->append(counter_caption);
     counter_group->append(counter_label);
     counter_group->append(primary_counter_actions);
 
@@ -379,6 +357,7 @@ int run_showcase(int argc, char** argv) {
     selection->select(0);
     auto list_view = nk::ListView::create();
     auto filtered_items = std::make_shared<nk::FilterListModel>(model);
+    list_view->ensure_accessible().set_name("Sample items");
     list_view->set_model(filtered_items);
     list_view->set_selection_model(selection);
     list_view->set_row_height(is_linux_wayland ? 40.0F : 30.0F);
@@ -397,8 +376,7 @@ int run_showcase(int argc, char** argv) {
         const auto count = filtered_items->row_count();
         const auto count_text = std::to_string(count) + (count == 1 ? " item" : " items");
         list_status->set_text(count_text);
-        status_bar->set_segment(1, count_text);
-        hero_items_pill->set_text(count_text);
+        status_bar->set_segment(0, count_text);
     };
     auto add_showcase_item = [&] {
         const auto next = model->row_count() + 1;
@@ -408,7 +386,7 @@ int run_showcase(int argc, char** argv) {
     };
     (void)add_item_btn->on_clicked().connect(add_showcase_item);
 
-    auto list_footer = Box::horizontal(10.0F);
+    auto list_footer = nk::WrapBox::create(10, 8);
     list_footer->append(list_status);
     list_footer->append(add_item_btn);
 
@@ -425,6 +403,7 @@ int run_showcase(int argc, char** argv) {
     auto table_selection = std::make_shared<nk::SelectionModel>(nk::SelectionMode::Single);
     table_selection->select(0);
     auto data_table = nk::DataTable::create();
+    data_table->ensure_accessible().set_name("Widget examples");
     data_table->set_model(table_model);
     data_table->set_selection_model(table_selection);
     data_table->set_min_column_width(72.0F);
@@ -552,9 +531,7 @@ int run_showcase(int argc, char** argv) {
 
     auto preview_title = SectionTitle::create(profile.preview_title);
     auto preview_subtitle = SecondaryText::create(profile.preview_subtitle);
-    auto image_label = FieldLabel::create("Live image");
-    auto image_meta = SecondaryText::create("· 128 × 96 source");
-    auto image_detail = SecondaryText::create("Animated sample with explicit display scaling.");
+    auto image_meta = SecondaryText::create("Live image · 128 × 96 pixels");
     auto preview_canvas = PreviewCanvas::create();
     auto preview_stage = InsetStage::create(preview_canvas,
                                             profile.preview_stage_min_height,
@@ -563,6 +540,7 @@ int run_showcase(int argc, char** argv) {
                                             profile.stage_chrome);
     auto scale_label = FieldLabel::create("Scale mode");
     auto scale_combo = nk::ComboBox::create();
+    scale_combo->ensure_accessible().set_name("Scale mode");
     scale_combo->set_horizontal_size_policy(nk::SizePolicy::Expanding);
     scale_combo->set_items({"Nearest Neighbor", "Bilinear"});
     scale_combo->set_selected_index(0);
@@ -578,33 +556,23 @@ int run_showcase(int argc, char** argv) {
                                                   : nk::ScaleMode::Bilinear);
         scale_state->set_text(index == 0 ? "Nearest-neighbor preview active."
                                          : "Bilinear preview active.");
-        hero_preview_pill->set_text(index == 0 ? profile.platform_pill_text
-                                               : profile.platform_pill_text + " Bilinear");
     });
 
     std::shared_ptr<nk::Widget> preview_display;
     if (profile.preview_layout_mode == ShowcasePreviewLayoutMode::Stacked) {
-        auto preview_meta_row = Box::horizontal(12.0F);
-        preview_meta_row->append(image_label);
-        preview_meta_row->append(image_meta);
-        preview_meta_row->append(Spacer::create());
-
         auto preview_controls = Box::vertical(6.0F);
         preview_controls->append(scale_label);
         preview_controls->append(scale_combo);
         preview_controls->append(scale_state);
 
         auto preview_stack = Box::vertical(profile.preview_section_spacing);
-        preview_stack->append(preview_meta_row);
-        preview_stack->append(image_detail);
+        preview_stack->append(image_meta);
         preview_stack->append(preview_stage);
         preview_stack->append(preview_controls);
         preview_display = preview_stack;
     } else {
         auto preview_meta = Box::vertical(6.0F);
-        preview_meta->append(image_label);
         preview_meta->append(image_meta);
-        preview_meta->append(image_detail);
 
         auto preview_controls = Box::vertical(8.0F);
         preview_controls->append(scale_label);
@@ -1220,6 +1188,7 @@ int run_showcase(int argc, char** argv) {
         toolbar_view->set_content(linux_toasts);
         toolbar_view->add_bottom_bar(status_bar);
         window.set_child(toolbar_view);
+        category_buttons.front()->grab_focus();
     } else {
         auto left_column = Box::vertical(profile.controls_spacing);
         left_column->set_horizontal_size_policy(nk::SizePolicy::Expanding);
@@ -1231,29 +1200,24 @@ int run_showcase(int argc, char** argv) {
         right_column->append(preview_card);
         right_column->append(actions_card);
 
-        std::vector<std::shared_ptr<nk::Widget>> hero_pills = {
-            hero_counter_pill,
-            hero_items_pill,
-            hero_preview_pill,
-        };
-        if (hero_close_button) {
-            hero_pills.push_back(hero_close_button);
-        }
-        auto hero_banner =
-            HeroBanner::create(profile.hero_title, profile.hero_subtitle, std::move(hero_pills));
-        hero_banner->set_height(profile.hero_min_height, profile.hero_natural_height);
-
         auto content_row = SplitColumns::create(
             left_column, right_column, profile.main_split_ratio, profile.main_column_spacing);
         content_row->set_vertical_size_policy(nk::SizePolicy::Preferred);
         content_row->set_vertical_stretch(0);
 
         auto body_content = Box::vertical(profile.section_spacing);
-        // Mac apps put the window title + toolbar at the top; an inline hero
-        // banner duplicates that chrome, so hide it on macOS.
-        if (!is_macos) {
-            body_content->append(hero_banner);
-        }
+        auto shortcuts = nk::WrapBox::create(8, 8);
+        auto jump_to = [&](std::string title, const std::shared_ptr<nk::Widget>& target) {
+            auto button = nk::Button::create(std::move(title));
+            (void)button->on_clicked().connect([target] { target->grab_focus(); });
+            shortcuts->append(button);
+        };
+        jump_to("Controls", text_field);
+        jump_to("List", list_view);
+        jump_to("Preview", scale_combo);
+        jump_to("Dialogs", dialog_btn);
+        jump_to("Desktop", gallery.tabs);
+        body_content->append(shortcuts);
         body_content->append(content_row);
         body_content->append(SectionTitle::create("Desktop controls"));
         body_content->append(gallery_stage);
@@ -1279,7 +1243,9 @@ int run_showcase(int argc, char** argv) {
         window.set_child(ShowcaseShell::create(menu_surface, scroll_body, status_bar));
     }
 
-    list_view->grab_focus();
+    if (!is_linux_wayland) {
+        text_field->grab_focus();
+    }
 
     // Reporting the desktop's reduced-motion preference in the preferences sheet
     // is not the same as honoring it: render one static frame instead of running
