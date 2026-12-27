@@ -169,6 +169,7 @@ struct ComboBox::Impl {
     std::size_t popup_rows() const {
         return filtering() ? std::max<std::size_t>(1, count()) : count();
     }
+
     std::vector<std::string> items;
     std::vector<std::shared_ptr<detail::AccessibleItem>> accessible_items;
     int selected_index = -1;
@@ -191,6 +192,7 @@ ComboBox::ComboBox() : impl_(std::make_unique<Impl>()) {
     add_style_class("combo-box");
     auto& accessible = ensure_accessible();
     accessible.set_role(AccessibleRole::List);
+    accessible.set_name("Combo box");
     accessible.add_action(AccessibleAction::Activate, [this] {
         if (!is_sensitive() || impl_->items.empty()) {
             return false;
@@ -323,7 +325,6 @@ void ComboBox::set_items(std::vector<std::string> items) {
     impl_->armed_index = -1;
     impl_->highlighted_index = -1;
     impl_->popup_scroll_offset = 0;
-    ensure_accessible().set_name({});
     ensure_accessible().set_value({});
     queue_layout();
     queue_redraw();
@@ -350,7 +351,6 @@ void ComboBox::set_selected_index(int index) {
     }
     if (impl_->selected_index != index) {
         impl_->selected_index = index;
-        ensure_accessible().set_name(std::string(selected_text()));
         ensure_accessible().set_value(std::string(selected_text()));
         const auto damage = field_damage_rect(*this);
         if (damage.width <= 0.0F || damage.height <= 0.0F) {

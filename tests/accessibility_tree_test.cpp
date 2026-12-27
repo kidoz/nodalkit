@@ -673,6 +673,7 @@ TEST_CASE("Combo options expose selection and activate through the shared access
           "[accessibility][combo]") {
     nk::Window window({.title = "Options"});
     auto combo = nk::ComboBox::create();
+    combo->ensure_accessible().set_name("Region");
     combo->set_items({"NTSC", "PAL", "Dendy"});
     combo->set_selected_index(0);
     combo->allocate({10, 10, 240, 36});
@@ -687,6 +688,8 @@ TEST_CASE("Combo options expose selection and activate through the shared access
     CHECK(nk::has_flag(tree.info(options[0])->state, nk::StateFlags::Selected));
     CHECK(tree.perform(options[1], nk::AccessibleAction::Activate));
     CHECK(combo->selected_index() == 1);
+    CHECK(tree.info(id)->name == "Region");
+    CHECK(tree.info(id)->value == "PAL");
     CHECK(tree.children(id).empty());
     CHECK_FALSE(tree.perform(options[1], nk::AccessibleAction::Activate));
     REQUIRE(combo->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Down}));
@@ -808,4 +811,19 @@ TEST_CASE("Calendar exposes day choices, selection and month changes",
     CHECK(tree.info(days[2])->name == "2024-03-01");
     cal->set_date_formatter([](nk::Date d) { return "Day " + std::to_string(d.day); });
     CHECK(tree.info(grid)->value == "Day 1");
+}
+
+TEST_CASE("ComboBox keeps its purpose when choices change", "[accessibility][combo]") {
+    auto combo = nk::ComboBox::create();
+    combo->set_items({"All owners", "Alex"});
+    combo->set_selected_index(0);
+    combo->ensure_accessible().set_name("Owner");
+    combo->set_selected_index(1);
+    CHECK(combo->accessible()->name() == "Owner");
+    CHECK(combo->accessible()->value() == "Alex");
+    combo->set_selected_index(-1);
+    CHECK(combo->accessible()->value().empty());
+    combo->set_items({"Blair"});
+    CHECK(combo->accessible()->name() == "Owner");
+    CHECK(combo->accessible()->value().empty());
 }

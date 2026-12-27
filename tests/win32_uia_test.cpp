@@ -538,6 +538,7 @@ TEST_CASE("Win32 UIA combo boxes expand and collapse", "[windows][uia]") {
     nk::Window window({.title = "UIA combo probe", .width = 360, .height = 240});
     auto root = probe_box();
     auto combo = nk::ComboBox::create();
+    combo->ensure_accessible().set_name("Owner");
     combo->set_items({"First", "Second", "Third"});
     root->append(combo);
     window.set_child(root);
@@ -549,6 +550,16 @@ TEST_CASE("Win32 UIA combo boxes expand and collapse", "[windows][uia]") {
     require_ok(uia.get()->ElementFromHandle(nk::window_hwnd(window), &element));
     auto combo_element = uia.find_by_control_type(element.Get(), UIA_ComboBoxControlTypeId);
     REQUIRE(combo_element != nullptr);
+    combo->set_selected_index(1);
+    CHECK(narrow(uia.string_property(combo_element.Get(), UIA_NamePropertyId)) == "Owner");
+    ComPtr<IUnknown> value_unknown;
+    require_ok(combo_element->GetCurrentPattern(UIA_ValuePatternId, value_unknown.GetAddressOf()));
+    ComPtr<IUIAutomationValuePattern> value;
+    require_ok(value_unknown.As(&value));
+    BSTR current = nullptr;
+    require_ok(value->get_CurrentValue(&current));
+    CHECK(narrow(current ? current : L"") == "Second");
+    SysFreeString(current);
 
     ComPtr<IUnknown> unknown;
     require_ok(

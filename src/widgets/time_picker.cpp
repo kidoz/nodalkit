@@ -26,6 +26,7 @@ TimePicker::TimePicker(bool twelve)
     append(minutes_);
     if (twelve) {
         period_ = ComboBox::create();
+        period_->ensure_accessible().set_name("Day period");
         period_->set_items({"AM", "PM"});
         period_->set_selected_index(0);
         append(period_);
