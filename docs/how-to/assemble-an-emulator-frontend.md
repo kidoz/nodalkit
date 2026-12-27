@@ -132,7 +132,7 @@ to keep legacy dialogs alive during the transition; see
   ownership model and command routing.
 - [Windows support matrix](../reference/windows-support-matrix.md): what
   the Windows backend covers.
-- [Integrate NodalKit into a Meson build](integrate-with-meson.md): C++23
+- [Integrate NodalKit into a Meson build](integrate-with-meson.md): C++20
   frontend with a C++17 core.
 - [Export a support bundle](export-a-support-bundle.md).
 - [Validate accessibility and keyboard behavior](validate-accessibility.md):

@@ -1,9 +1,7 @@
 # Integrate NodalKit into a Meson build
 
-NodalKit is C++23-first. Applications, especially ones with an older core
-such as a C++17 emulator, need to consume it without forcing C++23 onto
-unrelated targets. This guide covers the supported integration shapes and
-how to confine C++23 to the GUI target.
+NodalKit requires C++20 or later. If your application has a C++17 core,
+you can enable C++20 just for the GUI target.
 
 ## Choose an integration shape
 
@@ -23,38 +21,35 @@ nodalkit_dep = nodalkit_proj.get_variable('nk_dep')
 
 executable('frontend', 'main.cpp',
     dependencies : nodalkit_dep,
-    override_options : ['cpp_std=c++23,c++latest'],
+    override_options : ['cpp_std=c++20'],
 )
 ```
 
-`nk_dep` carries the include directories and links the NodalKit library; on
-Windows it also pulls in the transitive Win32 import libraries. The ordered
-`c++23,c++latest` value keeps the exact C++23 mode on compilers that name it
-directly and uses MSVC's `/std:c++latest` spelling otherwise.
+`nk_dep` carries the include directories and links the NodalKit library. On
+Windows it also pulls in the transitive Win32 import libraries.
 
-## Isolate C++23 to the GUI target
+## Isolate C++20 to the GUI target
 
-Set the standard per target, not project-wide, so only the NodalKit-facing
-code compiles as C++23:
+Set the standard on the frontend target. The core keeps the project's
+C++17 default.
 
 ```meson
 project('emulator', 'cpp', default_options : ['cpp_std=c++17'])  # core default
 
 # Emulator core and its libraries stay C++17, unchanged.
 core_lib = static_library('core', core_sources)
+core_dep = declare_dependency(link_with : core_lib)
 
-# Only the frontend links NodalKit and compiles as C++23.
+# Only the frontend links NodalKit and compiles as C++20.
 executable('frontend',
     'frontend/main.cpp',
     dependencies : [nodalkit_dep, core_dep],
-    override_options : ['cpp_std=c++23,c++latest'],
+    override_options : ['cpp_std=c++20'],
 )
 ```
 
-`override_options` on the GUI target keeps C++23 out of the C/C++ core and
-any third-party targets. The only constraint is that the translation units
-that include NodalKit headers must be C++23; the C++17 core links against
-those translation units normally.
+Keep NodalKit headers in the frontend. Any translation unit that includes
+them requires C++20 or later.
 
 Build every target with the same compiler and standard library. Why this is
 the real constraint, and what is safe to pass across the boundary, is

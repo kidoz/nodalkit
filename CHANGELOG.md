@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+*   NodalKit and its installed SDK now require C++20 or later. New Meson
+    builds default to C++20. To switch an existing build, run
+    `meson configure buildDir -Dcpp_std=c++20` before rebuilding.
+
 ## [0.8.1] - 2026-12-23
 
 The ninth patch release of the NodalKit framework. 0.8.1 keeps the widget

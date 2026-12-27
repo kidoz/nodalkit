@@ -33,7 +33,7 @@ package config module in 0.x.
 | Requirement | Notes |
 | ----------- | ----- |
 | Meson | 1.11 or newer. |
-| Compiler | C++23. |
+| Compiler | C++20. |
 | `pkg-config` or `pkgconf` | Required for downstream SDK consumption. |
 | Windows SDK | Win32, DWM, Shell, IMM, UI Automation, DirectWrite, D3D11, D3D12, D3DCompiler, DXGI, and COM development libraries. The primary Windows host uses `clang++` with `lld-link`; MSVC `cl` (VS 2022 17.2+) also builds and passes the suite — see the [Windows support matrix](windows-support-matrix.md). |
 | Vulkan (optional) | Windows and Linux builds need the Vulkan headers, loader development library and `glslangValidator`. The default `-Dvulkan=auto` omits this renderer if a prerequisite is missing. |

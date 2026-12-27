@@ -5,7 +5,7 @@ and write a small windowed application that consumes it. By the end you have
 a working counter with its state kept outside the widget tree, which is the
 shape every larger NodalKit application grows from.
 
-You need about twenty minutes, a C++23 compiler, Meson 1.11 or newer, and
+You need about twenty minutes, a C++20 compiler, Meson 1.11 or newer, and
 `pkg-config` or `pkgconf`. On Linux Wayland you also need the development
 packages for `wayland-client`, `xkbcommon`, `freetype2`, `fontconfig`,
 `harfbuzz`, and `gio-2.0`. See [Platform support](../reference/platform-support.md)
@@ -41,17 +41,15 @@ Make a new directory outside the NodalKit tree and add a `meson.build`:
 
 ```meson
 project('counter', 'cpp',
-    default_options : ['cpp_std=c++23,c++latest', 'warning_level=3'])
+    default_options : ['cpp_std=c++20', 'warning_level=3'])
 
 nodalkit_dep = dependency('nodalkit', method : 'pkg-config')
 
 executable('counter', 'main.cpp', dependencies : nodalkit_dep)
 ```
 
-The ordered `c++23,c++latest` value picks the exact C++23 mode on compilers
-that name it directly and falls back to `/std:c++latest` on MSVC-style
-front ends. The dependency line resolves through the `nodalkit.pc` file you
-just installed.
+Meson selects C++20 for the application and resolves the dependency
+through the `nodalkit.pc` file you just installed.
 
 ## 3. Write the application
 
@@ -138,7 +136,7 @@ exit; `app.run()` returns and the program ends.
 - [Consume the installed SDK](../how-to/consume-the-installed-sdk.md) covers
   the requirements per platform and how to verify an install.
 - [Integrate NodalKit into a Meson build](../how-to/integrate-with-meson.md)
-  shows how to vendor NodalKit as a subproject and keep C++23 confined to
+  shows how to vendor NodalKit as a subproject and keep C++20 confined to
   the GUI target.
 - [Application architecture](../explanation/application-architecture.md)
   explains why the controller split matters as the application grows.

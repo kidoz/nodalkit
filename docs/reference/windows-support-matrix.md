@@ -161,6 +161,6 @@ latency, GPU execution time or video memory consumption.
   `dwrite`, …) on its link line, so a `pkg-config` consumer links cleanly
   with no manual `-l` flags. See
   [Integrate NodalKit into a Meson build](../how-to/integrate-with-meson.md).
-- Building a C++23 GUI target alongside a C++17 emulator core in one process
+- Building a C++20 GUI target alongside a C++17 emulator core in one process
   is supported; see the same guide and
   [Mixing C++ standards in one process](../explanation/mixing-cpp-standards.md).

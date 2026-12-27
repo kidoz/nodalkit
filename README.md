@@ -1,7 +1,7 @@
 # NodalKit
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
 [![Meson](https://img.shields.io/badge/Build-Meson-blueviolet.svg)](https://mesonbuild.com/)
 [![Platform status: Linux Wayland primary | macOS + Windows secondary](https://img.shields.io/badge/Platform%20status-Linux%20Wayland%20primary%20%7C%20macOS%20%2B%20Windows%20secondary-lightgrey.svg)]()
 
@@ -9,7 +9,7 @@ A C++-first GUI toolkit for modern desktop applications.
 
 NodalKit is an MIT-licensed alternative for C++ developers who might otherwise
 reach for Qt, offering a GTK4-inspired architecture with a productive,
-modern C++23 API. No meta-object compiler, no code generation, no build magic.
+modern C++20 API. No meta-object compiler, no code generation, no build magic.
 
 ## Screenshots
 
@@ -71,11 +71,14 @@ The current 0.x support policy is:
 ## Quick Start
 
 ```bash
-# Requirements: Meson >= 1.11, a C++23 compiler
+# Requirements: Meson >= 1.11, a C++20 compiler and standard library
 meson setup buildDir
 meson compile -C buildDir
 meson test -C buildDir
 ```
+
+To switch an existing Meson build directory to C++20, run
+`meson configure buildDir -Dcpp_std=c++20` before rebuilding.
 
 Install the SDK to a local prefix:
 
@@ -180,7 +183,7 @@ int main(int argc, char** argv) {
 
 ## Design Highlights
 
-- **Type-safe signals** via C++23 templates — no MOC, no macros
+- **Type-safe signals** via C++20 templates — no MOC, no macros
 - **Property binding** with change notification
 - **GTK4-style layout** — measure/allocate with pluggable layout managers
 - **CSS-like theming** — selectors, style classes, pseudo-states, tokens

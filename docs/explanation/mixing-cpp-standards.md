@@ -1,6 +1,6 @@
 # Mixing C++ standards in one process
 
-This page explains what is and is not safe when a C++23 NodalKit frontend
+This page explains what is and is not safe when a C++20 NodalKit frontend
 and a C++17 core live in the same process. The build configuration that
 sets this up is in
 [Integrate NodalKit into a Meson build](../how-to/integrate-with-meson.md).
@@ -13,18 +13,14 @@ across all targets. Mixing CRTs is the classic cause of duplicate-runtime
 crashes: two copies of the heap, two sets of locale state, and objects freed
 by a different allocator than the one that created them.
 
-Two different `-std` flags on top of one runtime are a much smaller risk.
-The standard library's types keep the same layout whether a translation
-unit is compiled as C++17 or C++23, because the library is one build. In
-practice, since both halves use the same standard library, passing
-`std::string` or `std::vector` across the boundary is fine.
+If you pass standard library types such as `std::string` or `std::vector`
+between C++17 and C++20 code, check that both targets use compatible ABI
+settings, including the same iterator debugging mode.
 
-## Where the C++23 requirement actually applies
+## Where the C++20 requirement actually applies
 
-Only translation units that include NodalKit headers must be compiled as
-C++23. The C++17 core links against those translation units normally. That
-is why the recommended Meson setup uses `override_options` on the GUI
-target rather than raising the project default.
+Translation units that include NodalKit headers require C++20 or later.
+Use Meson's `override_options` on the GUI target to keep the core on C++17.
 
 ## Prefer a narrow interface anyway
 

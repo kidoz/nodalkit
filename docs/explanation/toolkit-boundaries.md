@@ -57,10 +57,9 @@ its own beside them under distinct names, and the application decides
 whether to zip the result. This keeps the toolkit's output stable and lets
 an application grow its bundle without waiting for a toolkit change.
 
-## Why the toolkit is C++23 but your core does not have to be
+## Why the toolkit is C++20 but your core does not have to be
 
-NodalKit is C++23-first because its API relies on features that only exist
-there. That should not force C++23 onto an unrelated C++17 core in the same
-process. The constraint that actually matters is a single C++ runtime, not a
-single `-std` flag; the reasoning is in
+NodalKit exposes C++20 types such as `std::span` in its public headers.
+A C++17 core can still link to a C++20 frontend if the core does not include
+those headers. For guidance on sharing a C++ runtime, see
 [Mixing C++ standards in one process](mixing-cpp-standards.md).

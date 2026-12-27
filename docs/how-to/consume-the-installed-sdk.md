@@ -11,7 +11,7 @@ package config module in 0.x. If you need CMake integration, invoke
 ## Requirements
 
 - Meson 1.11 or newer.
-- A C++23 compiler.
+- A C++20 compiler.
 - `pkg-config` or `pkgconf` for downstream SDK consumption.
 - On Windows: a Windows SDK with Win32, DWM, Shell, DirectWrite, D3D11, D3D12,
   D3DCompiler, DXGI, and COM development libraries. The current Windows
