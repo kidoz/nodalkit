@@ -27,6 +27,7 @@ PositionsView::PositionsView(std::shared_ptr<TradingModel> model) : model_(std::
     empty_hint_->add_style_class("muted");
     positions_page->append(empty_hint_);
     positions_table_ = nk::DataTable::create();
+    positions_table_->ensure_accessible().set_name("Positions");
     positions_table_->set_model(position_rows_);
     positions_table_->set_columns({
         {.id = "symbol",

@@ -20,6 +20,7 @@
 #include <nk/foundation/signal.h>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
+#include <nk/platform/window.h>
 #include <nk/ui_core/widget.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/combo_box.h>
@@ -342,6 +343,8 @@ TEST_CASE("Compact terminal keeps order entry and activity reachable after resiz
                                               ticket.widget(),
                                               orders.widget(),
                                               nk::Label::create("Positions"));
+    nk::Window host;
+    host.set_child(workspace);
     workspace->allocate({0, 0, 1440, 780});
     workspace->allocate({0, 0, 734, 465});
     auto* tabs = find_widget<nk::TabBar>(*workspace);
@@ -365,6 +368,23 @@ TEST_CASE("Compact terminal keeps order entry and activity reachable after resiz
     workspace->allocate({0, 0, 1440, 780});
     CHECK(ticket.widget()->is_visible());
     CHECK(orders.widget()->is_visible());
+    CHECK(ticket.request().quantity == 25);
+    auto* wide = find_widget<nk::TabBar>(*workspace);
+    REQUIRE(wide != nullptr);
+    wide->move_tab(0, 1);
+    workspace->allocate({0, 0, 734, 465});
+    CHECK(tabs->tab_page(tabs->selected_index()) == orders.widget().get());
+    tabs->set_selected_index(2);
+    tabs->move_tab(2, 0);
+    buy->grab_focus();
+    workspace->allocate({0, 0, 1440, 780});
+    CHECK(wide->tab_label(1) == "Orders");
+    CHECK(wide->tab_page(1) == orders.widget().get());
+    workspace->allocate({0, 0, 734, 465});
+    CHECK(tabs->tab_label(0) == "Order ticket");
+    CHECK(tabs->selected_index() == 0);
+    CHECK(tabs->tab_page(0) == ticket_scroll);
+    CHECK(nk::has_flag(buy->state_flags(), nk::StateFlags::Focused));
     CHECK(ticket.request().quantity == 25);
 }
 

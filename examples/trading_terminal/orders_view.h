@@ -25,6 +25,7 @@ public:
     [[nodiscard]] std::shared_ptr<nk::Widget> widget() const { return root_; }
 
     void refresh();
+    void reveal_order(std::uint64_t id);
     [[nodiscard]] std::optional<std::uint64_t> selected_order_id() const;
 
     nk::Signal<>& on_cancel_requested() { return cancel_requested_; }

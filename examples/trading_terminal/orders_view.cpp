@@ -36,6 +36,7 @@ OrdersView::OrdersView(std::shared_ptr<TradingModel> model) : model_(std::move(m
     orders_page->append(empty_hint_);
 
     orders_table_ = nk::DataTable::create();
+    orders_table_->ensure_accessible().set_name("Orders");
     orders_table_->set_model(order_rows_);
     order_selection_ = std::make_shared<nk::SelectionModel>();
     orders_table_->set_selection_model(order_selection_);
@@ -125,6 +126,19 @@ void OrdersView::refresh() {
     seen_revision_ = model_->order_revision();
     update_cancel_button();
     update_empty_state();
+}
+
+void OrdersView::reveal_order(std::uint64_t id) {
+    const auto& orders = model_->orders();
+    for (auto i = orders.size(); i > 0; --i) {
+        const auto row = i - 1;
+        if (orders[row].id == id) {
+            order_selection_->set_current_row(row);
+            order_selection_->select(row);
+            orders_table_->reveal_row(row);
+            return;
+        }
+    }
 }
 
 void OrdersView::update_cancel_button() {

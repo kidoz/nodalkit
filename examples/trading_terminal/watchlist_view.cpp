@@ -140,6 +140,7 @@ WatchlistView::WatchlistView(std::shared_ptr<TradingModel> model) : model_(std::
         [model = model_] { return model->instruments().size(); },
         [model = model_](std::size_t row) { return model->instruments()[row].symbol; });
     watchlist_table_ = nk::DataTable::create();
+    watchlist_table_->ensure_accessible().set_name("Watchlist");
     watchlist_table_->set_model(instrument_rows_);
     watchlist_selection_ = std::make_shared<nk::SelectionModel>();
     watchlist_table_->set_selection_model(watchlist_selection_);

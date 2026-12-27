@@ -18,6 +18,7 @@
 #include <memory>
 #include <nk/foundation/types.h>
 #include <nk/layout/breakpoint.h>
+#include <nk/layout/wrap_layout.h>
 #include <nk/platform/application.h>
 #include <nk/platform/window.h>
 #include <nk/platform/window_inspector.h>
@@ -30,6 +31,7 @@
 #include <nk/widgets/status_bar.h>
 #include <nk/widgets/tab_bar.h>
 #include <nk/widgets/toast_overlay.h>
+#include <nk/widgets/toolbar_view.h>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -38,6 +40,44 @@
 #include <vector>
 
 namespace trading {
+namespace {
+// Keep page identity while a breakpoint lends the widgets to the other layout.
+using Pages = std::vector<std::shared_ptr<nk::Widget>>;
+
+std::shared_ptr<Pages> track_pages(nk::TabBar& tabs, Pages initial) {
+    auto pages = std::make_shared<Pages>(std::move(initial));
+    (void)tabs.on_tab_moved().connect([pages](std::size_t from, std::size_t to) {
+        auto page = std::move(pages->at(from));
+        pages->erase(pages->begin() + static_cast<std::ptrdiff_t>(from));
+        pages->insert(pages->begin() + static_cast<std::ptrdiff_t>(to), std::move(page));
+    });
+    return pages;
+}
+
+std::shared_ptr<nk::Widget> focused_descendant(const std::shared_ptr<nk::Widget>& widget) {
+    if (nk::has_flag(widget->state_flags(), nk::StateFlags::Focused)) {
+        return widget;
+    }
+    for (const auto& child : widget->children()) {
+        if (auto focused = focused_descendant(child)) {
+            return focused;
+        }
+    }
+    return {};
+}
+
+void attach_pages(nk::TabBar& tabs,
+                  const Pages& pages,
+                  const std::shared_ptr<nk::Widget>& selected) {
+    for (std::size_t i = 0; i < pages.size(); ++i) {
+        tabs.set_tab_page(i, pages[i]);
+        if (pages[i] == selected) {
+            tabs.set_selected_index(static_cast<int>(i));
+        }
+    }
+}
+} // namespace
+
 std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlist,
                                             std::shared_ptr<nk::Widget> chart,
                                             std::shared_ptr<nk::Widget> ticket,
@@ -74,8 +114,9 @@ std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlis
     main_split->set_min_end_size(180.0F);
 
     auto compact = nk::TabBar::create();
-    const std::array<std::shared_ptr<nk::Widget>, 5> pages{
-        watchlist, chart, ticket_scroll, orders, positions};
+    auto compact_pages =
+        track_pages(*compact, {watchlist, chart, ticket_scroll, orders, positions});
+    auto activity_pages = track_pages(*activity, {orders, positions});
     for (const auto* label : {"Watchlist", "Chart", "Order ticket", "Orders", "Positions"}) {
         compact->append_tab(label);
     }
@@ -87,7 +128,11 @@ std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlis
         {.min_width = {}, .max_width = 1086.0F, .min_height = {}, .max_height = {}});
     bin->add_breakpoint(narrow);
     (void)narrow->on_active_changed().connect([weak_bin = std::weak_ptr{bin},
-                                               pages,
+                                               compact_pages,
+                                               activity_pages,
+                                               watchlist,
+                                               chart,
+                                               ticket_scroll,
                                                compact,
                                                main_split,
                                                workspace,
@@ -97,35 +142,51 @@ std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlis
         if (!host) {
             return;
         }
+        const auto selected = compact_pages->at(compact->selected_index());
+        std::shared_ptr<nk::Widget> focused;
+        std::shared_ptr<nk::Widget> focused_page;
+        for (const auto& page : *compact_pages) {
+            if ((focused = focused_descendant(page))) {
+                focused_page = page;
+                break;
+            }
+        }
+        const bool tab_focused =
+            nk::has_flag((active ? activity : compact)->state_flags(), nk::StateFlags::Focused);
         if (active) {
-            if (compact->selected_index() >= 3) {
-                compact->set_selected_index(3 + activity->selected_index());
+            const bool showing_activity =
+                std::ranges::find(*activity_pages, selected) != activity_pages->end();
+            auto target = (showing_activity || tab_focused)
+                              ? activity_pages->at(activity->selected_index())
+                              : selected;
+            if (focused_page) {
+                target = focused_page;
             }
             workspace->set_start_child(nullptr);
             center_right->set_start_child(nullptr);
             center_right->set_end_child(nullptr);
-            activity->set_tab_page(0, nullptr);
-            activity->set_tab_page(1, nullptr);
-            for (std::size_t i = 0; i < pages.size(); ++i) {
-                compact->set_tab_page(i, pages[i]);
+            for (std::size_t i = 0; i < activity->tab_count(); ++i) {
+                activity->set_tab_page(i, nullptr);
             }
+            attach_pages(*compact, *compact_pages, target);
             host->set_child(compact);
         } else {
-            for (std::size_t i = 0; i < pages.size(); ++i) {
+            for (std::size_t i = 0; i < compact->tab_count(); ++i) {
                 compact->set_tab_page(i, nullptr);
             }
-            for (const auto& page : pages) {
+            for (const auto& page : *compact_pages) {
                 page->set_visible(true);
             }
-            workspace->set_start_child(pages[0]);
-            center_right->set_start_child(pages[1]);
-            center_right->set_end_child(pages[2]);
-            activity->set_tab_page(0, pages[3]);
-            activity->set_tab_page(1, pages[4]);
-            if (compact->selected_index() >= 3) {
-                activity->set_selected_index(compact->selected_index() - 3);
-            }
+            workspace->set_start_child(watchlist);
+            center_right->set_start_child(chart);
+            center_right->set_end_child(ticket_scroll);
+            attach_pages(*activity, *activity_pages, selected);
             host->set_child(main_split);
+        }
+        if (focused) {
+            focused->grab_focus();
+        } else if (tab_focused) {
+            (active ? compact : activity)->grab_focus();
         }
     });
     return bin;
@@ -246,7 +307,7 @@ private:
         auto root = nk::Box::create(nk::Orientation::Vertical, 10.0F);
         root->set_padding(nk::Insets::uniform(12.0F));
 
-        auto top_bar = nk::Box::create(nk::Orientation::Horizontal, 10.0F);
+        auto top_bar = nk::WrapBox::create(12.0F, 8.0F);
         top_bar->append(nk::Label::create("Nodal Trade"));
         const auto mode = feed_.mode();
         auto source = nk::Label::create(mode == Mode::Live     ? "LIVE  •  Hyperliquid"
@@ -264,7 +325,6 @@ private:
         }
         symbol_selector_->set_items(std::move(symbols));
         symbol_selector_->set_selected_index(0);
-        symbol_selector_->set_horizontal_stretch(1);
         top_bar->append(symbol_selector_);
 
         account_ = nk::Label::create();
@@ -295,7 +355,9 @@ private:
         auto scroll = nk::ScrollArea::create();
         scroll->set_h_scroll_policy(nk::ScrollPolicy::Never);
         scroll->set_content(root);
-        toasts_->set_child(scroll);
+        auto surface = nk::ToolbarView::create();
+        surface->set_content(scroll);
+        toasts_->set_child(surface);
         window_.set_child(toasts_);
 
         connections_.emplace_back(
@@ -367,6 +429,7 @@ private:
                                     order.symbol;
         show_feedback(message, false);
         refresh_market();
+        orders_->reveal_order(result.value());
         return result.value();
     }
 
@@ -386,10 +449,12 @@ private:
         }
         show_feedback("Order " + std::to_string(id) + " cancelled in the simulation.", false);
         refresh_market();
+        orders_->reveal_order(id);
     }
 
     void show_feedback(const std::string& message, bool error) {
         ticket_->set_feedback(message);
+        toasts_->dismiss_all();
         toasts_->add_toast({
             .title = message,
             .action_label = {},
@@ -434,6 +499,9 @@ private:
         }
 
         if (filled_order == 0 || working_order == 0 || screenshot_failed_ ||
+            orders_->selected_order_id() != working_order || !toasts_->current_toast() ||
+            toasts_->current_toast()->title.find("Order " + std::to_string(working_order) +
+                                                 " cancelled") == std::string::npos ||
             model_->orders().front().status != trading::OrderStatus::Filled ||
             model_->orders().back().status != trading::OrderStatus::Cancelled) {
             std::cerr << "trading_terminal smoke: FAILED\n";
