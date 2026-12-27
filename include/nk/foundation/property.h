@@ -16,9 +16,9 @@ namespace nk {
 /// Usage:
 /// @code
 ///   nk::Property<int> counter{0};
-///   counter.on_changed().connect([](int const& v) {
-///       std::println("counter = {}", v);
-///   });
+///   nk::ScopedConnection connection{counter.on_changed().connect([](const int& v) {
+///       std::cout << "counter = " << v << '\n';
+///   })};
 ///   counter.set(42);  // prints: counter = 42
 /// @endcode
 template <typename T> class Property {

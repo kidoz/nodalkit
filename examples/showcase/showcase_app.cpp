@@ -705,7 +705,7 @@ int run_showcase(int argc, char** argv) {
             nk::AboutInfo about;
             about.application_name = "NodalKit Showcase";
             about.version = NK_VERSION;
-            about.comments = "A C++23 desktop GUI toolkit";
+            about.comments = "A C++20 desktop GUI toolkit";
             about.developer_name = "NodalKit Maintainers";
             about.website = "https://github.com/kidoz/nodalkit";
             about.issue_url = "https://github.com/kidoz/nodalkit/issues";

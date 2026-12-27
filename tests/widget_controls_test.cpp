@@ -1111,7 +1111,7 @@ TEST_CASE("AboutDialog omits empty fields and reports link activation", "[widget
     nk::AboutInfo info;
     info.application_name = "NodalKit Showcase";
     info.version = "0.1.0";
-    info.comments = "A C++23 desktop GUI toolkit";
+    info.comments = "A C++20 desktop GUI toolkit";
     info.website = "https://example.invalid/nodalkit";
 
     auto about = nk::AboutDialog::create(info);

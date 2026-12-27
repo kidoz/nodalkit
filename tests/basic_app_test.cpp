@@ -4961,8 +4961,8 @@ TEST_CASE("FilterListModel filters rows and preserves source mapping", "[app][mo
 TEST_CASE("FilterListModel rebuilds when the source changes", "[app][model]") {
     auto source = std::make_shared<nk::StringListModel>(std::vector<std::string>{"Alpha", "Beta"});
     nk::FilterListModel filtered{source, [](const nk::AbstractListModel& model, std::size_t row) {
-                                     return model.display_text(row).contains('a') ||
-                                            model.display_text(row).contains('A');
+                                     return model.display_text(row).find_first_of("aA") !=
+                                            std::string::npos;
                                  }};
 
     int resets = 0;
@@ -7435,8 +7435,9 @@ TEST_CASE("Support exports omit free text and reject preexisting directories",
     app.event_loop().post([] {}, "marker-task");
     REQUIRE(app.event_loop().poll());
     auto& inspector = window.inspector();
-    REQUIRE(inspector.dump_widget_tree_json().contains("marker-hidden"));
-    REQUIRE_FALSE(inspector.dump_widget_tree_json().contains("marker-secure"));
+    const auto json = inspector.dump_widget_tree_json();
+    REQUIRE(json.find("marker-hidden") != std::string::npos);
+    REQUIRE(json.find("marker-secure") == std::string::npos);
     const auto dir = std::filesystem::temp_directory_path() /
                      ("nk-support-" +
                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -7451,7 +7452,7 @@ TEST_CASE("Support exports omit free text and reject preexisting directories",
         REQUIRE(input.good());
         std::ostringstream data;
         data << input.rdbuf();
-        CHECK_FALSE(data.str().contains("marker-"));
+        CHECK(data.str().find("marker-") == std::string::npos);
     }
     CHECK(file_count == 3);
     auto tree = nk::load_widget_debug_json_file((dir / "widget_tree.json").string());

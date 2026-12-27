@@ -232,7 +232,7 @@ DesktopGallery::DesktopGallery() {
     auto responsive = nk::BreakpointBin::create();
     responsive->set_child(dock);
     nk::BreakpointCondition condition;
-    condition.max_width = 700;
+    condition.max_width = 700.0F;
     auto compact = nk::Breakpoint::create(condition);
     responsive->add_breakpoint(compact);
     connections.emplace_back(compact->on_active_changed().connect([dock = dock](bool narrow) {

@@ -29,7 +29,7 @@ void FilterChip::snapshot(SnapshotContext& ctx) const {
                          r);
     const bool focused = has_flag(state_flags(), StateFlags::Focused);
     ctx.add_border(
-        a, theme_color(focused ? "focus-ring-color" : "border-color"), focused ? 2 : 1, r);
+        a, theme_color(focused ? "focus-ring-color" : "border-color"), focused ? 2.0F : 1.0F, r);
     if (is_checked()) {
         ctx.add_line({a.x + r - 5, a.y + r}, {a.x + r - 2, a.y + r + 3}, fg, 2);
         ctx.add_line({a.x + r - 2, a.y + r + 3}, {a.x + r + 5, a.y + r - 4}, fg, 2);

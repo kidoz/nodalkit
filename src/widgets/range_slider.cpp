@@ -204,7 +204,7 @@ void RangeSlider::snapshot(SnapshotContext& ctx) const {
         ctx.add_border(thumb.allocation(),
                        focused ? theme_color("focus-ring-color")
                                : theme_color("thumb-border-color", theme_color("border-color")),
-                       focused ? 2 : 1,
+                       focused ? 2.0F : 1.0F,
                        diameter() / 2);
     };
     if (has_flag(low_->state_flags(), StateFlags::Focused)) {
