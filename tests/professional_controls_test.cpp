@@ -361,8 +361,20 @@ TEST_CASE("All chart modes render at fractional scale with accessible value navi
                     return pixels +
                            4 * (static_cast<int>(130 * scale) * static_cast<int>(320 * scale) + x);
                 };
-                auto first = pixel(static_cast<int>(80 * scale));
-                for (int x = static_cast<int>(80 * scale); x < static_cast<int>(240 * scale); ++x) {
+                // Text node widths can be unknown. Sample just inside the endpoints
+                // using the horizontal positions of their centered category labels.
+                const auto* start = find(*root, "A");
+                const auto* end = find(*root, "C");
+                REQUIRE(start);
+                REQUIRE(end);
+                REQUIRE(find(*root, "4"));
+                REQUIRE(find(*root, "0"));
+                const int left = static_cast<int>((start->bounds().x + 10) * scale);
+                const int right = static_cast<int>(end->bounds().x * scale);
+                REQUIRE(right - left > 140 * scale);
+                auto first = pixel(left);
+                CHECK_FALSE(std::equal(first, first + 4, pixel(static_cast<int>(66 * scale))));
+                for (int x = left; x < right; ++x) {
                     REQUIRE(std::equal(first, first + 4, pixel(x)));
                 }
             }

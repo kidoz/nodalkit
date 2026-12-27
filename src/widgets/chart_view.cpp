@@ -130,7 +130,13 @@ SizeRequest ChartView::measure(const Constraints&) const {
 
 Rect ChartView::plot() const {
     auto a = allocation();
-    return {a.x + 16, a.y + 40, std::max(0.F, a.width - 32), std::max(0.F, a.height - 74)};
+    const float gutter = type_ == ChartType::Pie ? 0.F : std::min(68.F, a.width * 0.14F);
+    const float top = std::max(40.F, measure_text("Ag", {.family = {}, .size = 14}).height + 24);
+    const float bottom = std::max(34.F, measure_text("Ag", {}).height + 10);
+    return {a.x + 16 + gutter,
+            a.y + top,
+            std::max(0.F, a.width - 32 - gutter),
+            std::max(0.F, a.height - top - bottom)};
 }
 
 bool ChartView::handle_key_event(const KeyEvent& e) {
@@ -242,6 +248,21 @@ void ChartView::snapshot(SnapshotContext& ctx) const {
         auto y = [&](double v) {
             return r.bottom() - r.height * static_cast<float>((v / magnitude - low) / (high - low));
         };
+        // Use the same normalized range as the series, including zero and negative values.
+        const float line_height = measure_text("0", {}).height;
+        const int steps = std::clamp(static_cast<int>(r.height / (line_height + 12)), 1, 4);
+        const float label_width = r.x - a.x - 12;
+        const auto guide = theme_color("border-color");
+        for (int i = 0; i <= steps && r.height >= line_height; ++i) {
+            const double fraction = static_cast<double>(i) / steps;
+            const auto tick = number(std::lerp(low, high, fraction) * magnitude);
+            const float top = r.bottom() - static_cast<float>(fraction) * r.height;
+            const float width = measure_text(tick, {}).width;
+            if (width <= label_width) {
+                ctx.add_text({r.x - width - 7, top - line_height / 2}, tick, text);
+                ctx.add_line({r.x, top}, {r.right(), top}, guide);
+            }
+        }
         const auto zero = y(0);
         const auto step = r.width / static_cast<float>(n);
         auto point = [&](std::size_t i) {
