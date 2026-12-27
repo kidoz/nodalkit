@@ -278,6 +278,10 @@ TEST_CASE("Gallery stacks a narrow inspector and preserves edits when moving it"
         gallery.search->set_text("design");
         REQUIRE(gallery.search->suggestions().size() == 2);
         REQUIRE(gallery.search->accept(1));
+        CHECK_FALSE(gallery.documents->is_editing());
+        host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "X"});
+        CHECK(gallery.documents->model()->display_text(1) == "Design review");
+        host.dispatch_key_event(key(KeyCode::F2));
         REQUIRE(gallery.documents->is_editing());
         CHECK(gallery.documents->selection_model()->current_row() == 1);
         host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "New title"});
@@ -298,6 +302,14 @@ TEST_CASE("Gallery stacks a narrow inspector and preserves edits when moving it"
         gallery.search->set_text("New");
         REQUIRE(gallery.search->suggestions().size() == 1);
         CHECK(gallery.search->suggestions()[0] == "New title");
+        auto& titles = dynamic_cast<StringListModel&>(*gallery.documents->model());
+        titles.set_item(0, "New title");
+        gallery.search->set_text("New t");
+        REQUIRE(gallery.search->suggestions().size() == 2);
+        CHECK(gallery.search->suggestions()[0] != gallery.search->suggestions()[1]);
+        REQUIRE(gallery.search->accept(1));
+        CHECK(gallery.documents->selection_model()->current_row() == 1);
+        CHECK_FALSE(gallery.documents->is_editing());
     }
     CHECK(table.expired());
     CHECK(owners.expired());
@@ -362,5 +374,21 @@ TEST_CASE("Narrow controls retain track and suggestion contrast at integer and f
             }
         }
     }
+}
+
+TEST_CASE("Library recovers from clearing all states without losing the owner") {
+    DesktopGallery gallery;
+    Window host;
+    host.set_child(gallery.tabs);
+    gallery.people->set_selected_index(1);
+    gallery.all_states->set_checked(false);
+    REQUIRE(gallery.reset_filters->is_visible());
+    gallery.reset_filters->grab_focus();
+    host.dispatch_key_event(key(KeyCode::Return));
+    CHECK(gallery.people->selected_index() == 1);
+    CHECK(gallery.all_states->check_state() == CheckState::Checked);
+    CHECK_FALSE(gallery.reset_filters->is_visible());
+    CHECK(has_flag(gallery.all_states->state_flags(), StateFlags::Focused));
+    CHECK(gallery.result_count->text() == "2 documents");
 }
 } // namespace

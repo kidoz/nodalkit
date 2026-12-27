@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
                     break;
                 case 6:
                     press(nk::KeyCode::Return);
+                    if (gallery.documents->is_editing()) {
+                        app.quit(1);
+                        return;
+                    }
+                    press(nk::KeyCode::F2);
                     if (!gallery.documents->is_editing()) {
                         app.quit(1);
                     }
