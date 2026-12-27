@@ -1,6 +1,7 @@
 /// @file signal_test.cpp
 /// @brief Tests for Signal, Connection, and ScopedConnection.
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <nk/foundation/signal.h>
 #include <string>
@@ -167,6 +168,34 @@ TEST_CASE("Queued signals own string and span views", "[signal][thread]") {
     loop.poll();
     REQUIRE(received == std::string(1000, 'x'));
     REQUIRE(numbers == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("Boolean spans support immediate and queued delivery", "[signal][thread]") {
+    nk::EventLoop loop;
+    nk::Signal<std::span<const bool>, std::span<const bool, 2>> signal;
+    std::vector<std::vector<bool>> received;
+    auto conn = signal.connect([&](std::span<const bool> flags, std::span<const bool, 2> pair) {
+        received.emplace_back(flags.begin(), flags.end());
+        received.back().insert(received.back().end(), pair.begin(), pair.end());
+    });
+    const std::array initial{false, true};
+    signal.emit({}, initial);
+    REQUIRE(received == std::vector<std::vector<bool>>{{false, true}});
+
+    std::thread worker([&] {
+        std::array flags{true, false, true};
+        std::array pair{true, false};
+        signal.emit(flags, pair);
+        flags.fill(false);
+        pair.fill(false);
+        signal.emit({}, pair);
+    });
+    worker.join();
+    REQUIRE(received.size() == 1);
+    loop.poll();
+    REQUIRE(received.size() == 3);
+    CHECK(received[1] == std::vector<bool>{true, false, true, true, false});
+    CHECK(received[2] == std::vector<bool>{false, false});
 }
 
 TEST_CASE("Signal delivery tolerates a destroyed target loop", "[signal][thread]") {

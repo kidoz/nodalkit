@@ -66,6 +66,22 @@ template <typename T, std::size_t Extent> struct QueuedSignalArgument<std::span<
     std::span<T, Extent> get() const { return std::span<T, Extent>(value); }
 };
 
+// vector<bool> packs bits and cannot back a span. Posted tasks must remain copyable.
+template <std::size_t Extent> struct QueuedSignalArgument<std::span<const bool, Extent>> {
+    static constexpr bool supported = true;
+    std::shared_ptr<bool[]> value;
+    std::size_t size;
+
+    explicit QueuedSignalArgument(std::span<const bool, Extent> arg)
+        : value(std::make_shared<bool[]>(arg.size())), size(arg.size()) {
+        std::ranges::copy(arg, value.get());
+    }
+
+    std::span<const bool, Extent> get() const {
+        return std::span<const bool, Extent>(value.get(), size);
+    }
+};
+
 } // namespace detail
 
 /// Handle to a signal connection. Can be used to disconnect later.
