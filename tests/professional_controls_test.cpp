@@ -184,10 +184,15 @@ TEST_CASE("Wizard gates forward navigation and emits one completion per run") {
     (void)wizard->on_finished().connect([&] { ++done; });
     CHECK_FALSE(wizard->next());
     CHECK(wizard->error() == "Required");
+    wizard->set_finish_label("Create project");
+    CHECK(wizard->error() == "Required");
     CHECK(wizard->children()[2]->accessible()->name() == "Required");
     CHECK_FALSE(wizard->back());
+    wizard->clear_error();
+    CHECK(wizard->error().empty());
     valid = true;
     REQUIRE(wizard->next());
+    CHECK(wizard->children().back()->children().back()->accessible()->name() == "Create project");
     CHECK(wizard->current_step() == 1);
     CHECK(wizard->error().empty());
     CHECK(wizard->back());

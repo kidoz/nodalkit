@@ -9,6 +9,7 @@ struct Wizard::Impl {
     std::shared_ptr<Label> title = Label::create(), error = Label::create();
     std::shared_ptr<Button> prev = Button::create("Back"), advance = Button::create("Next");
     std::vector<Validator> validators;
+    std::string finish_label = "Finish";
     bool done = false, validating = false;
     Signal<> finish;
     Signal<int> step_changed;
@@ -58,6 +59,20 @@ std::string_view Wizard::error() const {
     return impl_->error->text();
 }
 
+void Wizard::clear_error() {
+    impl_->error->set_text("");
+    impl_->error->set_visible(false);
+}
+
+void Wizard::set_finish_label(std::string label) {
+    auto& d = *impl_;
+    d.finish_label = label.empty() ? "Finish" : std::move(label);
+    if (current_step() >= 0 &&
+        static_cast<std::size_t>(current_step() + 1) == d.pages->page_count()) {
+        d.advance->set_label(d.finish_label);
+    }
+}
+
 bool Wizard::finished() const {
     return impl_->done;
 }
@@ -68,12 +83,11 @@ void Wizard::update() {
     const auto count = d.pages->page_count();
     d.prev->set_sensitive(i > 0 && !d.done);
     d.advance->set_sensitive(i >= 0 && !d.done);
-    d.advance->set_label(static_cast<std::size_t>(i + 1) == count ? "Finish" : "Next");
+    d.advance->set_label(static_cast<std::size_t>(i + 1) == count ? d.finish_label : "Next");
     d.title->set_text(i < 0 ? ""
                             : std::to_string(i + 1) + " of " + std::to_string(count) + "   " +
                                   std::string(d.pages->title(i)));
-    d.error->set_text("");
-    d.error->set_visible(false);
+    clear_error();
     // Observers may immediately call next(), so publish only after the
     // validator and accessible names for the new step are in place.
     if (i != d.reported_step) {

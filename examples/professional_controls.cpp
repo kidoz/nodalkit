@@ -1,6 +1,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <nk/model/selection_model.h>
 #include <nk/model/settings.h>
 #include <nk/model/undo_stack.h>
 #include <nk/platform/application.h>
@@ -65,9 +66,11 @@ int main(int argc, char** argv) {
     expand(*code);
     editors->append(code);
     auto formatting = Box::create(Orientation::Horizontal, 8);
+    formatting->append(Label::create("Notes"));
     auto notes = RichTextEditor::create();
+    notes->ensure_accessible().set_name("Release notes");
     notes->set_text(
-        "Release notes\nReview the activity chart and create a project from the last tab.");
+        "Release notes\nReview the activity chart and create a project in New project.");
     notes->toggle_format(0, 13, TextEmphasis::Bold);
     notes->toggle_format(25, 39, TextEmphasis::Italic);
     notes->toggle_format(44, 60, TextEmphasis::Underline);
@@ -80,7 +83,7 @@ int main(int argc, char** argv) {
     format("Bold", TextEmphasis::Bold);
     format("Italic", TextEmphasis::Italic);
     format("Underline", TextEmphasis::Underline);
-    formatting->append(Label::create("Select text to format it."));
+    formatting->append(Label::create("Select text in Notes to format it."));
     editors->append(formatting);
     expand(*notes);
     editors->append(notes);
@@ -146,11 +149,10 @@ int main(int argc, char** argv) {
         [&](TreeNodeId id) { notices->post("Selected", std::string(model->display_text(id))); }));
     manager->add_panel("history", "Inbox", notices, DockPlacement::Right);
     manager->panel("history")->set_tool_fraction(.38F);
-    manager->add_panel(
-        "help",
-        "Keyboard",
-        Label::create("Left and Right navigate the tree. Enter opens a file or toggles a folder."),
-        DockPlacement::Bottom);
+    manager->add_panel("help",
+                       "Keyboard",
+                       Label::create("Enter toggles folders or posts the selected file to Inbox."),
+                       DockPlacement::Bottom);
     manager->panel("help")->set_tool_fraction(.22F);
     Settings layout({});
     manager->save_layout(layout, "panels");
@@ -185,27 +187,62 @@ int main(int argc, char** argv) {
 
     auto form = page();
     auto wizard = Wizard::create();
+    wizard->set_finish_label("Create project");
     auto name = TextField::create();
-    name->set_placeholder("Project name");
+    name->set_placeholder("For example, Atlas");
+    name->ensure_accessible().set_name("Project name");
     name->set_horizontal_size_policy(SizePolicy::Expanding);
+    auto fields = Box::create(Orientation::Vertical, 6);
+    fields->append(Label::create("Project name"));
+    fields->append(name);
     auto review = Label::create();
-    wizard->add_step("Name your project", name, [&] {
-        if (name->text().empty()) {
+    review->set_wrapping(true);
+    std::string project_name;
+    constexpr std::string_view spaces = " \t\r\n\f\v";
+    connections.emplace_back(name->on_text_changed().connect([&](std::string_view text) {
+        if (!wizard->error().empty() && text.find_first_not_of(spaces) != std::string_view::npos) {
+            wizard->clear_error();
+            name->remove_style_class("invalid");
+            name->ensure_accessible().set_description({});
+        }
+    }));
+    wizard->add_step("Name your project", fields, [&] {
+        const auto text = name->text();
+        const auto first = text.find_first_not_of(spaces);
+        if (first == std::string_view::npos) {
+            name->add_style_class("invalid");
+            name->ensure_accessible().set_description("Enter a project name.");
+            name->grab_focus();
             return "Enter a project name.";
         }
-        review->set_text("Add " + std::string(name->text()) + " to this workspace?");
+        project_name = text.substr(first, text.find_last_not_of(spaces) - first + 1);
+        review->set_text("Add " + project_name + " to this workspace?");
         return "";
     });
     wizard->add_step("Review project", review);
     connections.emplace_back(wizard->on_finished().connect([&] {
-        (void)model->add_root(std::string(name->text()));
-        notices->post("Project added", std::string(name->text()));
-        tabs->set_selected_index(2);
+        const auto id = model->add_root(project_name);
+        notices->post("Project added", project_name);
+        for (std::size_t i = 0; i < tabs->tab_count(); ++i) {
+            if (tabs->tab_page(i) == workspace.get()) {
+                tabs->set_selected_index(static_cast<int>(i));
+                break;
+            }
+        }
+        if (auto row = model->visible_row_for_node(id)) {
+            files->selection_model()->set_current_row(*row);
+            files->selection_model()->select(*row);
+            files->reveal_row(*row);
+            files->grab_focus();
+        }
     }));
     form->append(wizard);
     button(*form, "Start over", [&] {
         name->set_text("");
+        name->remove_style_class("invalid");
+        name->ensure_accessible().set_description({});
         wizard->restart();
+        name->grab_focus();
     });
     tabs->set_tab_page(4, form);
 
@@ -257,11 +294,22 @@ int main(int argc, char** argv) {
                     wizard->next();
                     break;
                 case 8:
-                    name->set_text("Project Atlas");
-                    wizard->next();
+                    name->set_text("   ");
+                    if (wizard->next() || wizard->error().empty()) {
+                        app.quit(1);
+                        return;
+                    }
+                    name->set_text("  Project Atlas  ");
+                    if (!wizard->error().empty() || !wizard->next()) {
+                        app.quit(1);
+                    }
                     break;
                 case 9:
-                    if (!wizard->next()) {
+                    tabs->move_tab(2, 1);
+                    if (!wizard->next() ||
+                        tabs->tab_page(tabs->selected_index()) != workspace.get() ||
+                        files->current_node() == InvalidTreeNodeId ||
+                        model->display_text(files->current_node()) != "Project Atlas") {
                         app.quit(1);
                     }
                     break;

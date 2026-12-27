@@ -258,6 +258,8 @@ void force_symbol_references() {
     (void)&nk::Wizard::add_step;
     (void)&nk::Wizard::current_step;
     (void)&nk::Wizard::error;
+    (void)&nk::Wizard::clear_error;
+    (void)&nk::Wizard::set_finish_label;
     (void)&nk::Wizard::finished;
     (void)&nk::Wizard::next;
     (void)&nk::Wizard::back;
