@@ -173,6 +173,9 @@ TEST_CASE("Candlestick chart supports zoom and pointer or keyboard inspection",
     REQUIRE(chart->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Left}));
     REQUIRE(chart->cursor_index().value() == model.selected_instrument()->candles.size() - 2);
     REQUIRE(chart->accessible()->value().find("Open") != std::string::npos);
+    const auto summary = chart->accessible()->value();
+    CHECK((summary.find("Up.") != std::string::npos || summary.find("Down.") != std::string::npos ||
+           summary.find("Flat.") != std::string::npos));
     REQUIRE(
         chart->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Escape}));
     REQUIRE_FALSE(chart->cursor_index().has_value());

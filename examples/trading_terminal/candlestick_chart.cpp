@@ -29,6 +29,10 @@ namespace {
 constexpr int MinVisibleCandles = 12;
 constexpr int MaxVisibleCandles = 96;
 
+const char* direction(const Candle& candle) {
+    return candle.close > candle.open ? "Up" : candle.close < candle.open ? "Down" : "Flat";
+}
+
 std::string candle_time(std::int64_t timestamp) {
     using namespace std::chrono;
     const sys_time<milliseconds> instant{milliseconds{timestamp}};
@@ -192,20 +196,29 @@ bool CandlestickChart::handle_key_event(const nk::KeyEvent& event) {
 }
 
 void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
-    const auto background = theme_color("background", nk::Color{1.0F, 1.0F, 1.0F, 1.0F});
+    const auto background = theme_color("surface-card", nk::Color::from_rgb(250, 250, 250));
     const auto border = theme_color("border-color");
     const auto text = theme_color("text-color");
-    const auto muted = theme_color("muted-text-color");
+    const auto muted = theme_color("text-secondary", text);
     const auto accent = theme_color("accent-color");
     const nk::Color grid{border.r, border.g, border.b, 0.55F};
-    const nk::Color rising = nk::Color::from_rgb(22, 163, 74);
-    const nk::Color falling = nk::Color::from_rgb(220, 38, 38);
+    const bool high_contrast = theme_string("contrast-mode", "") == "high";
+    const bool dark = background.g < 0.5F;
+    const auto rising = high_contrast ? text
+                        : dark        ? nk::Color::from_rgb(70, 210, 135)
+                                      : nk::Color::from_rgb(12, 132, 68);
+    const auto falling = high_contrast ? text
+                         : dark        ? nk::Color::from_rgb(255, 105, 107)
+                                       : nk::Color::from_rgb(205, 36, 36);
 
     ctx.add_rounded_rect(bounds, background, 8.0F);
     ctx.add_border(bounds, border, 1.0F, 8.0F);
     std::string title = symbol_;
     if (!candles_.empty()) {
-        const auto time = candles_.at(cursor_index_.value_or(candles_.size() - 1)).time;
+        const auto& current = candles_.at(cursor_index_.value_or(candles_.size() - 1));
+        title += "  ·  ";
+        title += direction(current);
+        const auto time = current.time;
         if (time > 0) {
             title += "  •  " + candle_time(time);
         }
@@ -261,8 +274,15 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
         const float close_y = price_y(candle.close);
         const float body_top = std::min(open_y, close_y);
         const float body_height = std::max(1.5F, std::abs(close_y - open_y));
-        ctx.add_color_rect({center_x - (body_width * 0.5F), body_top, body_width, body_height},
-                           color);
+        // Leave rising bodies hollow so direction survives loss of color.
+        const nk::Rect body{center_x - body_width * 0.5F, body_top, body_width, body_height};
+        if (candle.close > candle.open) {
+            ctx.add_color_rect(body, background);
+            ctx.add_border(
+                body, color, std::min(1.25F, std::min(body_width, body_height) * 0.4F), 0.F);
+        } else {
+            ctx.add_color_rect(body, color);
+        }
 
         const float volume_height =
             (static_cast<float>(candle.volume) / static_cast<float>(maximum_volume)) *
@@ -322,10 +342,10 @@ void CandlestickChart::update_accessible_summary() {
     const std::string prefix =
         cursor_index_ ? "Candle " + std::to_string(index + 1) : "Latest candle";
     const auto time = candle.time > 0 ? " " + candle_time(candle.time) : std::string{};
-    accessible.set_value(prefix + time + ". Open " + format_price(candle.open) + ", high " +
-                         format_price(candle.high) + ", low " + format_price(candle.low) +
-                         ", close " + format_price(candle.close) + ", volume " +
-                         format_volume(candle.volume));
+    accessible.set_value(prefix + time + ". " + direction(candle) + ". Open " +
+                         format_price(candle.open) + ", high " + format_price(candle.high) +
+                         ", low " + format_price(candle.low) + ", close " +
+                         format_price(candle.close) + ", volume " + format_volume(candle.volume));
 }
 
 nk::Rect CandlestickChart::plot_rect(nk::Rect bounds) const {
