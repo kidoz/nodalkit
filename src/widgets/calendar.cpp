@@ -1,5 +1,6 @@
-#include <algorithm>
-#include <cmath>
+#include "date_utils.h"
+
+#include <chrono>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
 #include <nk/render/snapshot_context.h>
@@ -35,26 +36,14 @@ FontDescriptor calendar_bold_font() {
     };
 }
 
-bool is_leap_year(int year) {
-    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-}
-
 int days_in_month(int year, int month) {
-    static constexpr int days[] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if (month == 2 && is_leap_year(year)) {
-        return 29;
-    }
-    return days[month];
+    const auto end = std::chrono::year{year} / month / std::chrono::last;
+    return static_cast<int>(static_cast<unsigned>(end.day()));
 }
 
-/// Returns 0=Sunday .. 6=Saturday using Tomohiko Sakamoto's algorithm.
-int day_of_week(int year, int month, int day) {
-    static constexpr int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-    int y = year;
-    if (month < 3) {
-        --y;
-    }
-    return (y + y / 4 - y / 100 + y / 400 + t[month - 1] + day) % 7;
+int first_weekday(int year, int month) {
+    const auto first = std::chrono::year{year} / month / 1;
+    return static_cast<int>(std::chrono::weekday{std::chrono::sys_days{first}}.c_encoding());
 }
 
 const char* month_name(int month) {
@@ -108,7 +97,7 @@ Date Calendar::selected_date() const {
 }
 
 void Calendar::set_selected_date(Date date) {
-    if (!(impl_->selected_date == date)) {
+    if (detail::valid_date(date) && impl_->selected_date != date) {
         impl_->selected_date = date;
         queue_redraw();
     }
@@ -123,6 +112,9 @@ int Calendar::displayed_year() const {
 }
 
 void Calendar::set_displayed_month(int year, int month) {
+    if (!detail::valid_date({.year = year, .month = month, .day = 1})) {
+        return;
+    }
     if (impl_->display_year != year || impl_->display_month != month) {
         impl_->display_year = year;
         impl_->display_month = month;
@@ -131,21 +123,17 @@ void Calendar::set_displayed_month(int year, int month) {
 }
 
 void Calendar::go_previous_month() {
-    impl_->display_month--;
-    if (impl_->display_month < 1) {
-        impl_->display_month = 12;
-        impl_->display_year--;
-    }
-    queue_redraw();
+    const auto previous =
+        std::chrono::year{displayed_year()} / displayed_month() - std::chrono::months{1};
+    set_displayed_month(static_cast<int>(previous.year()),
+                        static_cast<int>(static_cast<unsigned>(previous.month())));
 }
 
 void Calendar::go_next_month() {
-    impl_->display_month++;
-    if (impl_->display_month > 12) {
-        impl_->display_month = 1;
-        impl_->display_year++;
-    }
-    queue_redraw();
+    const auto next =
+        std::chrono::year{displayed_year()} / displayed_month() + std::chrono::months{1};
+    set_displayed_month(static_cast<int>(next.year()),
+                        static_cast<int>(static_cast<unsigned>(next.month())));
 }
 
 Signal<Date>& Calendar::on_date_selected() {
@@ -201,7 +189,7 @@ bool Calendar::handle_mouse_event(const MouseEvent& event) {
             return false;
         }
 
-        const int first_dow = day_of_week(impl_->display_year, impl_->display_month, 1);
+        const int first_dow = first_weekday(impl_->display_year, impl_->display_month);
         const int day_index = row * 7 + col - first_dow + 1;
         const int total_days = days_in_month(impl_->display_year, impl_->display_month);
         if (day_index >= 1 && day_index <= total_days) {
@@ -220,7 +208,7 @@ bool Calendar::handle_mouse_event(const MouseEvent& event) {
             const int col = static_cast<int>(rel_x / cell_size);
             const int row = static_cast<int>(grid_y / cell_size);
             if (col >= 0 && col < 7 && row >= 0 && row < 6) {
-                const int first_dow = day_of_week(impl_->display_year, impl_->display_month, 1);
+                const int first_dow = first_weekday(impl_->display_year, impl_->display_month);
                 const int day_index = row * 7 + col - first_dow + 1;
                 const int total_days = days_in_month(impl_->display_year, impl_->display_month);
                 if (day_index >= 1 && day_index <= total_days) {
@@ -259,84 +247,42 @@ bool Calendar::handle_key_event(const KeyEvent& event) {
         return false;
     }
 
+    int offset = 0;
     switch (event.key) {
-    case KeyCode::Left: {
-        auto& d = impl_->selected_date;
-        d.day--;
-        if (d.day < 1) {
-            d.month--;
-            if (d.month < 1) {
-                d.month = 12;
-                d.year--;
-            }
-            d.day = days_in_month(d.year, d.month);
-        }
-        impl_->display_year = d.year;
-        impl_->display_month = d.month;
-        impl_->date_selected.emit(d);
-        queue_redraw();
-        return true;
-    }
-    case KeyCode::Right: {
-        auto& d = impl_->selected_date;
-        d.day++;
-        const int total = days_in_month(d.year, d.month);
-        if (d.day > total) {
-            d.day = 1;
-            d.month++;
-            if (d.month > 12) {
-                d.month = 1;
-                d.year++;
-            }
-        }
-        impl_->display_year = d.year;
-        impl_->display_month = d.month;
-        impl_->date_selected.emit(d);
-        queue_redraw();
-        return true;
-    }
-    case KeyCode::Up: {
-        auto& d = impl_->selected_date;
-        d.day -= 7;
-        if (d.day < 1) {
-            d.month--;
-            if (d.month < 1) {
-                d.month = 12;
-                d.year--;
-            }
-            d.day += days_in_month(d.year, d.month);
-        }
-        impl_->display_year = d.year;
-        impl_->display_month = d.month;
-        impl_->date_selected.emit(d);
-        queue_redraw();
-        return true;
-    }
-    case KeyCode::Down: {
-        auto& d = impl_->selected_date;
-        d.day += 7;
-        const int total = days_in_month(d.year, d.month);
-        if (d.day > total) {
-            d.day -= total;
-            d.month++;
-            if (d.month > 12) {
-                d.month = 1;
-                d.year++;
-            }
-        }
-        impl_->display_year = d.year;
-        impl_->display_month = d.month;
-        impl_->date_selected.emit(d);
-        queue_redraw();
-        return true;
-    }
-    case KeyCode::Return: {
+    case KeyCode::Left:
+        offset = -1;
+        break;
+    case KeyCode::Right:
+        offset = 1;
+        break;
+    case KeyCode::Up:
+        offset = -7;
+        break;
+    case KeyCode::Down:
+        offset = 7;
+        break;
+    case KeyCode::Return:
         impl_->date_selected.emit(impl_->selected_date);
         return true;
-    }
     default:
         return false;
     }
+
+    const std::chrono::sys_days current{detail::calendar_date(impl_->selected_date)};
+    const std::chrono::year_month_day next{current + std::chrono::days{offset}};
+    const Date date{
+        .year = static_cast<int>(next.year()),
+        .month = static_cast<int>(static_cast<unsigned>(next.month())),
+        .day = static_cast<int>(static_cast<unsigned>(next.day())),
+    };
+    if (detail::valid_date(date)) {
+        impl_->selected_date = date;
+        impl_->display_year = date.year;
+        impl_->display_month = date.month;
+        queue_redraw();
+        impl_->date_selected.emit(date);
+    }
+    return true;
 }
 
 CursorShape Calendar::cursor_shape() const {
@@ -397,7 +343,7 @@ void Calendar::snapshot(SnapshotContext& ctx) const {
     }
 
     // Day grid.
-    const int first_dow = day_of_week(impl_->display_year, impl_->display_month, 1);
+    const int first_dow = first_weekday(impl_->display_year, impl_->display_month);
     const int total_days = days_in_month(impl_->display_year, impl_->display_month);
     const float grid_top = a.y + header_height + dow_height;
 

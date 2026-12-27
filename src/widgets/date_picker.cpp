@@ -1,11 +1,12 @@
-#include <chrono>
+#include "date_utils.h"
+
+#include <algorithm>
 #include <ctime>
 #include <format>
 #include <nk/widgets/box.h>
 #include <nk/widgets/date_picker.h>
 #include <nk/widgets/dialog.h>
 #include <nk/widgets/label.h>
-#include <tuple>
 
 namespace nk {
 namespace {
@@ -24,18 +25,6 @@ Date today() {
     return {local.tm_year + 1900, local.tm_mon + 1, local.tm_mday};
 }
 
-auto parts(Date date) {
-    return std::tuple{date.year, date.month, date.day};
-}
-
-bool valid(Date d) {
-    if (d.year < 1 || d.year > 9999 || d.month < 1 || d.month > 12 || d.day < 1 || d.day > 31) {
-        return false;
-    }
-    return (std::chrono::year(d.year) / static_cast<unsigned>(d.month) /
-            static_cast<unsigned>(d.day))
-        .ok();
-}
 } // namespace
 
 std::shared_ptr<DatePicker> DatePicker::create() {
@@ -51,8 +40,8 @@ std::optional<Date> DatePicker::date() const {
 }
 
 bool DatePicker::set_range(Date first, Date last) {
-    if (!valid(first) || !valid(last) || parts(first) > parts(last) ||
-        (date_ && (parts(*date_) < parts(first) || parts(*date_) > parts(last)))) {
+    if (!detail::valid_date(first) || !detail::valid_date(last) || first > last ||
+        (date_ && (*date_ < first || *date_ > last))) {
         return false;
     }
     first_ = first;
@@ -61,7 +50,7 @@ bool DatePicker::set_range(Date first, Date last) {
 }
 
 bool DatePicker::set_date(std::optional<Date> d) {
-    if (d && (!valid(*d) || parts(*d) < parts(first_) || parts(*d) > parts(last_))) {
+    if (d && (!detail::valid_date(*d) || *d < first_ || *d > last_)) {
         return false;
     }
     if (d != date_) {
@@ -93,13 +82,7 @@ void DatePicker::open() {
     }
     auto dialog = Dialog::create("Choose date");
     auto calendar = Calendar::create();
-    auto initial = date_.value_or(today());
-    if (parts(initial) < parts(first_)) {
-        initial = first_;
-    }
-    if (parts(initial) > parts(last_)) {
-        initial = last_;
-    }
+    const auto initial = std::clamp(date_ ? *date_ : today(), first_, last_);
     calendar->set_selected_date(initial);
     calendar->set_displayed_month(initial.year, initial.month);
     auto panel = Box::create(Orientation::Vertical, 4);
@@ -114,7 +97,7 @@ void DatePicker::open() {
     dialog->set_default_response(DialogResponse::Accept);
     (void)calendar->on_date_selected().connect(
         [hint, first = first_, last = last_, weak = std::weak_ptr{dialog}](Date d) {
-            const bool ok = valid(d) && parts(d) >= parts(first) && parts(d) <= parts(last);
+            const bool ok = detail::valid_date(d) && d >= first && d <= last;
             hint->set_text(ok ? "" : "Outside allowed dates");
             if (auto panel = weak.lock()) {
                 panel->set_response_enabled(DialogResponse::Accept, ok);

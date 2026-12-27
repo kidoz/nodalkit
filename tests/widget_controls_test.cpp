@@ -551,6 +551,46 @@ TEST_CASE("ColorWell round-trips its color", "[widgets][color_well]") {
     REQUIRE(well->color() == red);
 }
 
+TEST_CASE("Calendar validates dates and navigates Gregorian boundaries", "[widgets][calendar]") {
+    auto calendar = nk::Calendar::create();
+    calendar->set_selected_date({2000, 2, 29});
+    calendar->set_selected_date({1900, 2, 29});
+    calendar->set_selected_date({2025, 2, 29});
+    calendar->set_selected_date({2026, 257, 1});
+    CHECK(calendar->selected_date() == nk::Date{2000, 2, 29});
+    calendar->set_displayed_month(2024, 2);
+    calendar->set_displayed_month(2024, 13);
+    CHECK(calendar->displayed_month() == 2);
+
+    std::vector<nk::Date> selected;
+    auto connection =
+        calendar->on_date_selected().connect([&](nk::Date d) { selected.push_back(d); });
+    const auto press = [&](nk::KeyCode key) {
+        REQUIRE(calendar->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = key}));
+    };
+    press(nk::KeyCode::Right);
+    CHECK(calendar->selected_date() == nk::Date{2000, 3, 1});
+    press(nk::KeyCode::Left);
+    CHECK(calendar->selected_date() == nk::Date{2000, 2, 29});
+    calendar->set_selected_date({2024, 1, 3});
+    press(nk::KeyCode::Up);
+    CHECK(calendar->selected_date() == nk::Date{2023, 12, 27});
+    CHECK(calendar->displayed_year() == 2023);
+    CHECK(calendar->displayed_month() == 12);
+    press(nk::KeyCode::Down);
+    CHECK(calendar->selected_date() == nk::Date{2024, 1, 3});
+    calendar->set_selected_date({1, 1, 1});
+    press(nk::KeyCode::Left);
+    CHECK(calendar->selected_date() == nk::Date{1, 1, 1});
+    calendar->set_selected_date({9999, 12, 31});
+    press(nk::KeyCode::Right);
+    CHECK(calendar->selected_date() == nk::Date{9999, 12, 31});
+    calendar->set_displayed_month(9999, 12);
+    calendar->go_next_month();
+    CHECK(calendar->displayed_month() == 12);
+    CHECK(selected.size() == 4);
+}
+
 TEST_CASE("Calendar selects dates and navigates months with wraparound", "[widgets][calendar]") {
     auto cal = nk::Calendar::create();
 

@@ -3,6 +3,7 @@
 /// @file calendar.h
 /// @brief Month-view date picker widget.
 
+#include <compare>
 #include <memory>
 #include <nk/foundation/signal.h>
 #include <nk/ui_core/widget.h>
@@ -15,7 +16,7 @@ struct Date {
     int month = 1; ///< 1-12
     int day = 1;   ///< 1-31
 
-    constexpr bool operator==(const Date&) const = default;
+    constexpr auto operator<=>(const Date&) const = default;
 };
 
 /// A month-view calendar for date selection.
@@ -25,11 +26,13 @@ public:
     ~Calendar() override;
 
     [[nodiscard]] Date selected_date() const;
+    /// Ignore invalid Gregorian dates and years outside 1?9999.
     void set_selected_date(Date date);
 
     /// The month currently displayed.
     [[nodiscard]] int displayed_month() const;
     [[nodiscard]] int displayed_year() const;
+    /// Ignore months outside 1?12 and years outside 1?9999.
     void set_displayed_month(int year, int month);
 
     /// Navigate months.
