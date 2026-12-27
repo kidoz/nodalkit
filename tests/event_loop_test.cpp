@@ -5,6 +5,7 @@
 #include <chrono>
 #include <future>
 #include <nk/runtime/event_loop.h>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -307,4 +308,30 @@ TEST_CASE("An interval retains its registered callable", "[event_loop]") {
         CHECK(count == tick);
     }
     loop.cancel(timer);
+}
+
+TEST_CASE("Trace history keeps the newest events in order across wraps", "[event_loop]") {
+    nk::EventLoop loop;
+    const auto post_batch = [&](int first, int end) {
+        for (int i = first; i < end; ++i) {
+            REQUIRE(loop.post([] {}, std::to_string(i)));
+        }
+        REQUIRE(loop.poll());
+    };
+    post_batch(0, 600);
+    const auto events = loop.debug_trace_events();
+    REQUIRE(events.size() == 256);
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        CHECK(events[i].source_label == std::to_string(344 + i));
+    }
+    CHECK(loop.debug_trace_events().data() == events.data());
+    post_batch(600, 603);
+    CHECK(loop.debug_trace_events().front().source_label == "347");
+    CHECK(loop.debug_trace_events().back().source_label == "602");
+    post_batch(603, 605);
+    loop.clear_debug_trace_events();
+    CHECK(loop.debug_trace_events().empty());
+    post_batch(605, 606);
+    REQUIRE(loop.debug_trace_events().size() == 1);
+    CHECK(loop.debug_trace_events().front().source_label == "605");
 }

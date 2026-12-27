@@ -91,7 +91,8 @@ public:
     /// The exit code set by quit().
     [[nodiscard]] int exit_code() const;
 
-    /// Recent runtime trace events captured from posted tasks, timers, and idles.
+    /// Up to 256 recent task, timer, and idle events, oldest first.
+    /// The view is valid until the loop records another event or clears its history.
     [[nodiscard]] std::span<const TraceEvent> debug_trace_events() const;
 
     /// Clear retained runtime trace events.

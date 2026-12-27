@@ -2,14 +2,53 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <mutex>
+#include <nk/debug/diagnostics.h>
 #include <nk/runtime/event_loop.h>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace nk {
+
+namespace {
+
+class TraceHistory {
+public:
+    void append(TraceEvent event) {
+        if (events_.size() < Capacity) {
+            events_.push_back(std::move(event));
+            return;
+        }
+        events_.at(oldest_) = std::move(event);
+        oldest_ = (oldest_ + 1) % Capacity;
+    }
+
+    std::span<const TraceEvent> events() {
+        // Only pay for a contiguous chronological view when diagnostics are read.
+        if (oldest_ != 0) {
+            std::ranges::rotate(events_, events_.begin() + static_cast<std::ptrdiff_t>(oldest_));
+            oldest_ = 0;
+        }
+        return events_;
+    }
+
+    void clear() {
+        events_.clear();
+        oldest_ = 0;
+    }
+
+private:
+    static constexpr std::size_t Capacity = 256;
+    std::vector<TraceEvent> events_;
+    std::size_t oldest_ = 0;
+};
+
+} // namespace
 
 struct EventLoop::Impl {
     struct PostedTask {
@@ -56,7 +95,7 @@ struct EventLoop::Impl {
     };
 
     std::deque<IdleEntry> idle_callbacks;
-    std::vector<TraceEvent> trace_events;
+    TraceHistory trace_events;
 
     [[nodiscard]] CallbackHandle next_handle() { return {next_handle_id++}; }
 };
@@ -65,14 +104,12 @@ namespace {
 
 thread_local EventLoop* current_event_loop = nullptr;
 
-constexpr std::size_t kTraceEventHistoryLimit = 256;
-
 double elapsed_ms(std::chrono::steady_clock::time_point start,
                   std::chrono::steady_clock::time_point end) {
     return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
-void append_trace_event(std::vector<TraceEvent>& trace_events,
+void append_trace_event(TraceHistory& trace_events,
                         std::chrono::steady_clock::time_point diagnostics_origin,
                         std::string name,
                         std::string category,
@@ -80,7 +117,7 @@ void append_trace_event(std::vector<TraceEvent>& trace_events,
                         std::chrono::steady_clock::time_point end,
                         std::string detail = {},
                         std::string source_label = {}) {
-    trace_events.push_back({
+    trace_events.append({
         .name = std::move(name),
         .category = std::move(category),
         .timestamp_ms = elapsed_ms(diagnostics_origin, start),
@@ -88,12 +125,6 @@ void append_trace_event(std::vector<TraceEvent>& trace_events,
         .detail = std::move(detail),
         .source_label = std::move(source_label),
     });
-    if (trace_events.size() > kTraceEventHistoryLimit) {
-        trace_events.erase(
-            trace_events.begin(),
-            trace_events.begin() +
-                static_cast<std::ptrdiff_t>(trace_events.size() - kTraceEventHistoryLimit));
-    }
 }
 
 } // namespace
@@ -415,7 +446,7 @@ bool EventLoop::poll() {
 }
 
 std::span<const TraceEvent> EventLoop::debug_trace_events() const {
-    return impl_->trace_events;
+    return impl_->trace_events.events();
 }
 
 void EventLoop::clear_debug_trace_events() {
