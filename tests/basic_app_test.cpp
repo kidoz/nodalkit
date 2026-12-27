@@ -6742,6 +6742,12 @@ TEST_CASE("Keyboard and programmatic focus reveal offscreen controls", "[app][sc
     SECTION("keyboard traversal") {
         window.dispatch_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Tab});
     }
+    SECTION("resizing a viewport preserves visible keyboard focus") {
+        scroll->allocate({0, 0, 120, 280});
+        target->grab_focus();
+        CHECK(scroll->v_offset() == 0);
+        scroll->allocate({0, 0, 120, 80});
+    }
     SECTION("programmatic focus after pointer input") {
         dispatch_click(window, {20.0F, 20.0F});
         target->grab_focus();

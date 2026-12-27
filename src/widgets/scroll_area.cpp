@@ -393,6 +393,7 @@ void ScrollArea::reveal_child(const Widget& child, float margin) {
 }
 
 void ScrollArea::allocate(const Rect& allocation) {
+    const auto previous = this->allocation().size();
     Widget::allocate(allocation);
     // Content, constraints, or theme may have changed since the previous layout.
     // Input and snapshots reuse this extent until the next allocation.
@@ -403,6 +404,13 @@ void ScrollArea::allocate(const Rect& allocation) {
     impl_->v_offset = std::clamp(
         impl_->v_offset, 0.0F, max_v_offset(request, allocation, impl_->h_policy, impl_->v_policy));
     impl_->allocate_content(allocation);
+    // Reflow can move the keyboard target outside the viewport. Ordinary scrolling
+    // must still let the user browse away from it.
+    if (previous.width != allocation.width || previous.height != allocation.height) {
+        if (auto* focused = host_focused_widget()) {
+            reveal_child(*focused);
+        }
+    }
 }
 
 bool ScrollArea::handle_mouse_event(const MouseEvent& event) {
