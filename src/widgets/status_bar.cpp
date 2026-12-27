@@ -98,20 +98,6 @@ Rect status_tail_damage_rect(float bar_width,
     };
 }
 
-template <typename MeasureTextFn>
-Rect trailing_damage_rect(float bar_width,
-                          float bar_height,
-                          const std::string& trailing,
-                          MeasureTextFn&& measure_text_fn) {
-    if (bar_width <= 0.0F || bar_height <= 0.0F || trailing.empty()) {
-        return {0.0F, 0.0F, bar_width, bar_height};
-    }
-    const auto measured = measure_text_fn(trailing);
-    const float right_edge = std::max(0.0F, bar_width - 16.0F);
-    const float left = std::max(0.0F, right_edge - measured.width);
-    return {left, 0.0F, std::max(0.0F, right_edge - left), bar_height};
-}
-
 constexpr float kGripSize = 12.0F;
 
 } // namespace
@@ -243,19 +229,13 @@ void StatusBar::set_trailing(std::string text) {
     if (impl_->trailing == text) {
         return;
     }
-    const auto previous_trailing = impl_->trailing;
     impl_->trailing = std::move(text);
     ensure_accessible().set_description(status_description(impl_->segments, impl_->trailing));
-    const auto a = allocation();
-    if (a.width <= 0.0F || a.height <= 0.0F) {
-        queue_redraw();
-        return;
+    // Space reserved for the detail can change the clipping of preceding segments.
+    if (std::ranges::any_of(impl_->widgets, [](const auto& widget) { return widget != nullptr; })) {
+        queue_layout();
     }
-    const auto font = status_font();
-    const auto measure_trailing = [&](std::string_view value) { return measure_text(value, font); };
-    queue_redraw(
-        union_rect(trailing_damage_rect(a.width, a.height, previous_trailing, measure_trailing),
-                   trailing_damage_rect(a.width, a.height, impl_->trailing, measure_trailing)));
+    queue_redraw();
 }
 
 std::string_view StatusBar::trailing() const {
@@ -301,7 +281,8 @@ StatusBar::Placement StatusBar::placement() const {
         } else {
             width = measure_text(impl_->segments[index], font).width;
         }
-        width = std::min(width, std::max(0.0F, content_right - x));
+        const float spacing = impl_->trailing.empty() ? 0.F : gap;
+        width = std::min(width, std::max(0.0F, content_right - x - spacing));
         const float slot_height = std::max(0.0F, bounds.height - 8.0F);
         placed.segments[index].width = width;
         placed.segments[index].bounds = {x, bounds.y + 4.0F, width, slot_height};
@@ -422,9 +403,12 @@ void StatusBar::snapshot(SnapshotContext& ctx) const {
             const auto& slot = placed.segments[index].bounds;
             const float text_y =
                 bounds.y + std::max(0.0F, (bounds.height - measured.height) * 0.5F);
-            ctx.add_text({slot.x, text_y}, text, text_color, font);
+            if (slot.width > 0) {
+                add_text_elided(
+                    ctx, {slot.x, text_y}, text, measured, slot.width, text_color, font);
+            }
         }
-        if (index + 1 < impl_->segments.size()) {
+        if (index + 1 < impl_->segments.size() && placed.segments[index + 1].width > 0) {
             const float divider_x = placed.segments[index].bounds.right() + (gap * 0.5F);
             ctx.add_color_rect({divider_x, bounds.y + 5.0F, 1.0F, bounds.height - 10.0F},
                                separator_color);
@@ -435,7 +419,13 @@ void StatusBar::snapshot(SnapshotContext& ctx) const {
         const auto trailing_color = theme_color("text-secondary", Color::from_rgb(96, 103, 114));
         const auto measured = measure_text(impl_->trailing, font);
         const float text_y = bounds.y + std::max(0.0F, (bounds.height - measured.height) * 0.5F);
-        ctx.add_text({placed.trailing.x, text_y}, impl_->trailing, trailing_color, font);
+        add_text_elided(ctx,
+                        {placed.trailing.x, text_y},
+                        impl_->trailing,
+                        measured,
+                        placed.trailing.width,
+                        trailing_color,
+                        font);
     }
 
     if (placed.has_grip) {

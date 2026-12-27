@@ -2824,6 +2824,19 @@ std::string status_snapshot_text(nk::Widget& widget) {
 
 } // namespace
 
+TEST_CASE("StatusBar reserves room for the trailing detail on narrow windows", "[app][status]") {
+    auto status = nk::StatusBar::create();
+    status->set_segments({"Deterministic simulation", "Realized", "Unrealized"});
+    status->set_trailing("No real orders");
+    status->allocate({0, 0, 180, 32});
+    const auto text = status_snapshot_text(*status);
+    CHECK(text.find("No real orders") != std::string::npos);
+    CHECK(text.find("Unrealized") == std::string::npos);
+    CHECK(status->accessible()->description().find("Unrealized") != std::string::npos);
+    status->allocate({0, 0, 800, 32});
+    CHECK(status_snapshot_text(*status).find("Unrealized") != std::string::npos);
+}
+
 TEST_CASE("StatusBar shows a segment widget and a client-side resize grip", "[app][status]") {
     auto status = nk::StatusBar::create();
     status->set_segments({"Load", "Ready"});
