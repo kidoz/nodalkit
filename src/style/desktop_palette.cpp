@@ -83,10 +83,7 @@ std::optional<Color> parse_css_color(std::string_view value) {
         std::istringstream ss{std::string(args)};
         std::string token;
         while (std::getline(ss, token, ',')) {
-            token.erase(std::remove_if(token.begin(),
-                                       token.end(),
-                                       [](unsigned char c) { return std::isspace(c); }),
-                        token.end());
+            std::erase_if(token, [](unsigned char ch) { return std::isspace(ch) != 0; });
             tokens.push_back(std::move(token));
         }
         const bool rgba = trimmed.starts_with("rgba(");

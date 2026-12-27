@@ -38,8 +38,7 @@ void RadioGroup::add(RadioButton* button) {
 }
 
 void RadioGroup::remove(RadioButton* button) {
-    auto& m = impl_->members;
-    m.erase(std::remove(m.begin(), m.end(), button), m.end());
+    std::erase(impl_->members, button);
 }
 
 void RadioGroup::select(RadioButton* button) {

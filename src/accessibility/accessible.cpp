@@ -139,15 +139,10 @@ void Accessible::add_action(AccessibleAction action, std::function<bool()> handl
 }
 
 void Accessible::remove_action(AccessibleAction action) {
-    impl_->action_list.erase(
-        std::remove(impl_->action_list.begin(), impl_->action_list.end(), action),
-        impl_->action_list.end());
-    impl_->actions.erase(std::remove_if(impl_->actions.begin(),
-                                        impl_->actions.end(),
-                                        [&](const Impl::ActionBinding& binding) {
-                                            return binding.action == action;
-                                        }),
-                         impl_->actions.end());
+    std::erase(impl_->action_list, action);
+    std::erase_if(impl_->actions, [action](const Impl::ActionBinding& binding) {
+        return binding.action == action;
+    });
 }
 
 bool Accessible::supports_action(AccessibleAction action) const {
