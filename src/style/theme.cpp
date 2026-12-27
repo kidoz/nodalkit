@@ -1,5 +1,8 @@
+#include "../foundation/string_map.h"
+
 #include <nk/style/theme.h>
 #include <nk/style/theme_defaults.h>
+#include <utility>
 
 namespace nk {
 
@@ -911,9 +914,19 @@ int StyleSelector::specificity() const {
 }
 
 struct Theme::Impl {
+    struct Rule {
+        StyleSelector selector;
+        detail::StringMap<StyleValue> properties;
+
+        explicit Rule(StyleRule&& rule) : selector(std::move(rule.selector)) {
+            // Transfer nodes once without changing the public StyleRule map type.
+            properties.merge(rule.properties);
+        }
+    };
+
     std::string name;
-    std::vector<StyleRule> rules;
-    std::unordered_map<std::string, StyleValue> tokens;
+    std::vector<Rule> rules;
+    detail::StringMap<StyleValue> tokens;
 };
 
 Theme::Theme(std::string name) : impl_(std::make_unique<Impl>()) {
@@ -927,7 +940,7 @@ std::string_view Theme::name() const {
 }
 
 void Theme::add_rule(StyleRule rule) {
-    impl_->rules.push_back(std::move(rule));
+    impl_->rules.emplace_back(std::move(rule));
 }
 
 void Theme::set_token(std::string name, StyleValue value) {
@@ -935,7 +948,7 @@ void Theme::set_token(std::string name, StyleValue value) {
 }
 
 const StyleValue* Theme::token(std::string_view name) const {
-    auto it = impl_->tokens.find(std::string(name));
+    auto it = impl_->tokens.find(name);
     if (it != impl_->tokens.end()) {
         return &it->second;
     }
@@ -948,7 +961,7 @@ const StyleValue* Theme::resolve(std::string_view type_name,
                                  std::string_view property_name,
                                  int min_specificity) const {
 
-    const StyleRule* best_match = nullptr;
+    const StyleValue* best_match = nullptr;
     int best_specificity = -1;
 
     for (const auto& rule : impl_->rules) {
@@ -985,7 +998,7 @@ const StyleValue* Theme::resolve(std::string_view type_name,
         }
 
         // Check if this rule has the property.
-        auto prop_it = rule.properties.find(std::string(property_name));
+        auto prop_it = rule.properties.find(property_name);
         if (prop_it == rule.properties.end()) {
             continue;
         }
@@ -999,17 +1012,11 @@ const StyleValue* Theme::resolve(std::string_view type_name,
         }
         if (spec >= best_specificity) {
             best_specificity = spec;
-            best_match = &rule;
+            best_match = &prop_it->second;
         }
     }
 
-    if (best_match != nullptr) {
-        auto it = best_match->properties.find(std::string(property_name));
-        if (it != best_match->properties.end()) {
-            return &it->second;
-        }
-    }
-    return nullptr;
+    return best_match;
 }
 
 void Theme::set_active(std::shared_ptr<Theme> theme) {

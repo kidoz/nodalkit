@@ -445,3 +445,12 @@ TEST_CASE("Palette searches each field independently without changing display te
     palette->clear_query();
     CHECK(palette->current_command() == 0);
 }
+
+TEST_CASE("Action lookup accepts a borrowed substring", "[actions]") {
+    nk::ActionGroup actions;
+    const auto action = std::make_shared<nk::Action>("project.open.configuration");
+    actions.add(action);
+    const std::string_view text = "project.open.configuration!";
+    CHECK(actions.find(text.substr(0, text.size() - 1)) == action);
+    CHECK_FALSE(actions.find(text));
+}

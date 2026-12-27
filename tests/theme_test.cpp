@@ -1123,3 +1123,24 @@ TEST_CASE("Selection, chevron, and scrollbar policy carry family personality",
         REQUIRE(string_token(*win10, "scrollbar-mode") == "persistent");
     }
 }
+
+TEST_CASE("Theme resolves borrowed keys and preserves cascade order", "[theme]") {
+    nk::Theme theme("lookup");
+    const std::string key = "test-long-property-name";
+    const auto view = std::string_view(key).substr(5);
+    theme.set_token(std::string(view), 4.0F);
+    const auto* token = theme.token(view);
+    REQUIRE(token);
+    CHECK(std::get<float>(*token) == 4.0F);
+
+    for (float value : {1.0F, 2.0F}) {
+        nk::StyleRule rule;
+        rule.selector.classes = {"test"};
+        rule.properties.emplace(std::string(view), value);
+        theme.add_rule(std::move(rule));
+    }
+    const auto* match = theme.resolve("", {"test"}, nk::StateFlags::None, view);
+    REQUIRE(match);
+    CHECK(std::get<float>(*match) == 2.0F);
+    CHECK_FALSE(theme.resolve("", {"test"}, nk::StateFlags::None, view, 11));
+}

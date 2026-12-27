@@ -1,6 +1,7 @@
+#include "../foundation/string_map.h"
+
 #include <nk/actions/action.h>
 #include <stdexcept>
-#include <unordered_map>
 
 namespace nk {
 
@@ -94,7 +95,7 @@ struct ActionGroup::Impl {
         ScopedConnection changed;
     };
 
-    std::unordered_map<std::string, Entry> actions;
+    detail::StringMap<Entry> actions;
     Signal<std::string_view> changed;
 };
 
@@ -121,7 +122,7 @@ void ActionGroup::remove(std::string_view name) {
 }
 
 std::shared_ptr<Action> ActionGroup::find(std::string_view name) const {
-    const auto it = impl_->actions.find(std::string(name));
+    const auto it = impl_->actions.find(name);
     return it == impl_->actions.end() ? nullptr : it->second.action;
 }
 
