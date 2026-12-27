@@ -8,6 +8,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <locale>
+#include <nk/debug/diagnostics.h>
 #include <nk/platform/platform_backend.h>
 #include <nk/render/clip_stack.h>
 #include <nk/render/renderer.h>
@@ -187,6 +190,74 @@ TEST_CASE("Software paths stroke closing segments and blend translucent joins on
               127);
     }
     CHECK(pixel_at(renderer, 10, 10).r == 255);
+}
+
+TEST_CASE("Diagnostics JSON uses locale-independent numbers", "[render][debug]") {
+    class CommaDecimal final : public std::numpunct<char> {
+    protected:
+        [[nodiscard]] char do_decimal_point() const override { return ','; }
+
+        [[nodiscard]] char do_thousands_sep() const override { return '.'; }
+
+        [[nodiscard]] std::string do_grouping() const override { return "\3"; }
+    };
+
+    nk::FrameDiagnostics frame;
+    frame.frame_id = 12345;
+    frame.scale_factor = 1.5F;
+    const auto original =
+        std::locale::global(std::locale(std::locale::classic(), new CommaDecimal));
+    const auto json = nk::format_frame_diagnostics_artifact_json({&frame, 1});
+    std::locale::global(original);
+    const auto parsed = nk::parse_frame_diagnostics_artifact_json(json);
+    REQUIRE(parsed);
+    REQUIRE(parsed->frames.size() == 1);
+    CHECK(parsed->frames.front().frame_id == frame.frame_id);
+    CHECK(parsed->frames.front().scale_factor == frame.scale_factor);
+}
+
+TEST_CASE("Diagnostics preserve exact unsigned integers and reject overflow", "[render][debug]") {
+    nk::FrameDiagnostics frame;
+    frame.frame_id = std::numeric_limits<uint64_t>::max();
+    frame.widget_count = std::numeric_limits<std::size_t>::max();
+    const auto json = nk::format_frame_diagnostics_artifact_json({&frame, 1});
+    const auto parsed = nk::parse_frame_diagnostics_artifact_json(json);
+    REQUIRE(parsed);
+    REQUIRE(parsed->frames.size() == 1);
+    CHECK(parsed->frames.front().frame_id == frame.frame_id);
+    CHECK(parsed->frames.front().widget_count == frame.widget_count);
+    const auto id = std::to_string(frame.frame_id);
+    for (const auto* invalid : {"18446744073709551616", "-1", "1.5", "1e", "1+"}) {
+        auto malformed = json;
+        malformed.replace(malformed.find(id), id.size(), invalid);
+        CHECK_FALSE(nk::parse_frame_diagnostics_artifact_json(malformed));
+    }
+
+    nk::RenderSnapshotNode node;
+    node.kind = "test";
+    node.source_widget_path = {std::numeric_limits<std::size_t>::max()};
+    const auto snapshot = nk::parse_render_snapshot_json(nk::format_render_snapshot_json(node));
+    REQUIRE(snapshot);
+    CHECK(snapshot->source_widget_path == node.source_widget_path);
+}
+
+TEST_CASE("Widget diagnostics reject integers wider than their fields", "[render][debug]") {
+    nk::WidgetDebugNode widget;
+    widget.type_name = "Widget";
+    widget.horizontal_stretch = 255;
+    widget.tree_path = {std::numeric_limits<std::size_t>::max()};
+    const auto json = nk::format_widget_debug_json(widget);
+    const auto parsed = nk::parse_widget_debug_json(json);
+    REQUIRE(parsed);
+    CHECK(parsed->tree_path == widget.tree_path);
+    CHECK(parsed->horizontal_stretch == 255);
+    auto malformed = json;
+    malformed.replace(malformed.find("255"), 3, "256");
+    CHECK_FALSE(nk::parse_widget_debug_json(malformed));
+    malformed = json;
+    const std::string field = "\"state_flags\":";
+    malformed.replace(malformed.find(field) + field.size(), 1, "4294967296");
+    CHECK_FALSE(nk::parse_widget_debug_json(malformed));
 }
 
 TEST_CASE("Frame diagnostics retain Vulkan upload and residency counters", "[render][debug]") {

@@ -1,20 +1,54 @@
 #include <algorithm>
-#include <cerrno>
+#include <charconv>
 #include <cmath>
-#include <cstdlib>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <locale>
 #include <nk/debug/diagnostics.h>
+#include <nk/foundation/result.h>
 #include <nk/render/image_node.h>
 #include <nk/render/render_node.h>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 namespace nk {
 
 namespace {
+
+std::ostringstream json_stream() {
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    return stream;
+}
+
+// Parse integer fields in their destination type so large IDs never pass through double.
+template <typename T> Result<T> parse_json_number(std::string_view input, std::size_t& index) {
+    const auto start = index;
+    while (index < input.size()) {
+        const char ch = input.at(index);
+        if ((ch < '0' || ch > '9') && ch != '-' && ch != '+' && ch != '.' && ch != 'e' &&
+            ch != 'E') {
+            break;
+        }
+        ++index;
+    }
+    if (index == start) {
+        return Unexpected("expected number at byte " + std::to_string(start));
+    }
+    T value{};
+    const auto* end = input.data() + index;
+    const auto [ptr, ec] = std::from_chars(input.data() + start, end, value);
+    if (ec != std::errc{} || ptr != end) {
+        return Unexpected("invalid number at byte " + std::to_string(start));
+    }
+    return value;
+}
 
 std::string escape_json_string(std::string_view value) {
     std::string escaped;
@@ -719,40 +753,9 @@ private:
         return Unexpected(make_error("unterminated string"));
     }
 
-    Result<double> parse_number() {
+    template <typename T = double> Result<T> parse_number() {
         skip_ws();
-        const std::size_t start = index_;
-        while (!eof()) {
-            const char ch = input_[index_];
-            if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '+' || ch == '.' || ch == 'e' ||
-                ch == 'E') {
-                ++index_;
-                continue;
-            }
-            break;
-        }
-        if (start == index_) {
-            return Unexpected(make_error("expected number"));
-        }
-        const std::string token(input_.substr(start, index_ - start));
-        char* end = nullptr;
-        errno = 0;
-        const double value = std::strtod(token.c_str(), &end);
-        if (end == nullptr || *end != '\0' || errno == ERANGE) {
-            return Unexpected(make_error("invalid number"));
-        }
-        return value;
-    }
-
-    Result<std::size_t> parse_size_t() {
-        auto value = parse_number();
-        if (!value) {
-            return Unexpected(value.error());
-        }
-        if (*value < 0.0 || std::floor(*value) != *value) {
-            return Unexpected(make_error("expected non-negative integer"));
-        }
-        return static_cast<std::size_t>(*value);
+        return parse_json_number<T>(input_, index_);
     }
 
     Result<bool> parse_bool() {
@@ -1050,7 +1053,7 @@ private:
             if (!colon) {
                 return Unexpected(colon.error());
             }
-            auto value = parse_size_t();
+            auto value = parse_number<std::size_t>();
             if (!value) {
                 return Unexpected(value.error());
             }
@@ -1124,7 +1127,7 @@ private:
             return values;
         }
         while (true) {
-            auto value = parse_size_t();
+            auto value = parse_number<std::size_t>();
             if (!value) {
                 return Unexpected(value.error());
             }
@@ -1252,7 +1255,7 @@ private:
                 builder.node.accessible_hidden = *value;
                 builder.has_accessible_hidden = true;
             } else if (*key == "accessible_state") {
-                auto value = parse_size_t();
+                auto value = parse_number<uint32_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
@@ -1272,7 +1275,7 @@ private:
                 builder.node.allocation = *value;
                 builder.has_allocation = true;
             } else if (*key == "state_flags") {
-                auto value = parse_size_t();
+                auto value = parse_number<uint32_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
@@ -1373,18 +1376,18 @@ private:
                 builder.node.vertical_size_policy = std::move(*value);
                 builder.has_vertical_size_policy = true;
             } else if (*key == "horizontal_stretch") {
-                auto value = parse_size_t();
+                auto value = parse_number<uint8_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
-                builder.node.horizontal_stretch = static_cast<uint8_t>(*value);
+                builder.node.horizontal_stretch = *value;
                 builder.has_horizontal_stretch = true;
             } else if (*key == "vertical_stretch") {
-                auto value = parse_size_t();
+                auto value = parse_number<uint8_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
-                builder.node.vertical_stretch = static_cast<uint8_t>(*value);
+                builder.node.vertical_stretch = *value;
                 builder.has_vertical_stretch = true;
             } else if (*key == "hotspot_counters") {
                 auto value = parse_widget_hotspot_counters();
@@ -1611,42 +1614,9 @@ private:
         return Unexpected(make_error("unterminated string"));
     }
 
-    Result<double> parse_number() {
+    template <typename T = double> Result<T> parse_number() {
         skip_ws();
-        const std::size_t start = index_;
-        while (!eof()) {
-            const char ch = input_[index_];
-            if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '+' || ch == '.' || ch == 'e' ||
-                ch == 'E') {
-                ++index_;
-                continue;
-            }
-            break;
-        }
-
-        if (start == index_) {
-            return Unexpected(make_error("expected number"));
-        }
-
-        const std::string token(input_.substr(start, index_ - start));
-        char* end = nullptr;
-        errno = 0;
-        const double value = std::strtod(token.c_str(), &end);
-        if (end == nullptr || *end != '\0' || errno == ERANGE) {
-            return Unexpected(make_error("invalid number"));
-        }
-        return value;
-    }
-
-    Result<std::size_t> parse_size_t() {
-        auto parsed = parse_number();
-        if (!parsed) {
-            return Unexpected(parsed.error());
-        }
-        if (*parsed < 0.0 || std::floor(*parsed) != *parsed) {
-            return Unexpected(make_error("expected non-negative integer"));
-        }
-        return static_cast<std::size_t>(*parsed);
+        return parse_json_number<T>(input_, index_);
     }
 
     Result<void> consume_literal(std::string_view literal) {
@@ -1831,7 +1801,7 @@ private:
         }
 
         while (true) {
-            auto value = parse_size_t();
+            auto value = parse_number<std::size_t>();
             if (!value) {
                 return Unexpected(value.error());
             }
@@ -2141,42 +2111,9 @@ private:
         return Unexpected(make_error("unterminated string"));
     }
 
-    Result<double> parse_number() {
+    template <typename T = double> Result<T> parse_number() {
         skip_ws();
-        const std::size_t start = index_;
-        while (!eof()) {
-            const char ch = input_[index_];
-            if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '+' || ch == '.' || ch == 'e' ||
-                ch == 'E') {
-                ++index_;
-                continue;
-            }
-            break;
-        }
-
-        if (start == index_) {
-            return Unexpected(make_error("expected number"));
-        }
-
-        const std::string token(input_.substr(start, index_ - start));
-        char* end = nullptr;
-        errno = 0;
-        const double value = std::strtod(token.c_str(), &end);
-        if (end == nullptr || *end != '\0' || errno == ERANGE) {
-            return Unexpected(make_error("invalid number"));
-        }
-        return value;
-    }
-
-    Result<std::size_t> parse_size_t() {
-        auto value = parse_number();
-        if (!value) {
-            return Unexpected(value.error());
-        }
-        if (*value < 0.0 || std::floor(*value) != *value) {
-            return Unexpected(make_error("expected non-negative integer"));
-        }
-        return static_cast<std::size_t>(*value);
+        return parse_json_number<T>(input_, index_);
     }
 
     Result<bool> parse_bool() {
@@ -2390,7 +2327,7 @@ private:
             if (!colon) {
                 return Unexpected(colon.error());
             }
-            auto value = parse_size_t();
+            auto value = parse_number<std::size_t>();
             if (!value) {
                 return Unexpected(value.error());
             }
@@ -2462,7 +2399,7 @@ private:
                     counters.gpu_present_tradeoff = *parsed;
                 }
             } else {
-                auto value = parse_size_t();
+                auto value = parse_number<std::size_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
@@ -2546,11 +2483,11 @@ private:
                 return Unexpected(colon.error());
             }
             if (*key == "frame_id") {
-                auto value = parse_size_t();
+                auto value = parse_number<uint64_t>();
                 if (!value) {
                     return Unexpected(value.error());
                 }
-                frame.frame_id = static_cast<uint64_t>(*value);
+                frame.frame_id = *value;
             } else if (*key == "logical_viewport") {
                 auto value = parse_size();
                 if (!value) {
@@ -2652,7 +2589,7 @@ private:
                 frame.request_reasons = std::move(*value);
             } else {
                 auto integer_target = [&](std::size_t& target) -> Result<void> {
-                    auto value = parse_size_t();
+                    auto value = parse_number<std::size_t>();
                     if (!value) {
                         return Unexpected(value.error());
                     }
@@ -2896,29 +2833,9 @@ private:
         return Unexpected(make_error("unterminated string"));
     }
 
-    Result<double> parse_number() {
+    template <typename T = double> Result<T> parse_number() {
         skip_ws();
-        const std::size_t start = index_;
-        while (!eof()) {
-            const char ch = input_[index_];
-            if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '+' || ch == '.' || ch == 'e' ||
-                ch == 'E') {
-                ++index_;
-                continue;
-            }
-            break;
-        }
-        if (start == index_) {
-            return Unexpected(make_error("expected number"));
-        }
-        const std::string token(input_.substr(start, index_ - start));
-        char* end = nullptr;
-        errno = 0;
-        const double value = std::strtod(token.c_str(), &end);
-        if (end == nullptr || *end != '\0' || errno == ERANGE) {
-            return Unexpected(make_error("invalid number"));
-        }
-        return value;
+        return parse_json_number<T>(input_, index_);
     }
 
     Result<void> consume_literal(std::string_view literal) {
@@ -3404,7 +3321,7 @@ std::string format_widget_debug_tree(const WidgetDebugNode& root) {
 }
 
 std::string format_widget_debug_json(const WidgetDebugNode& root) {
-    std::ostringstream out;
+    auto out = json_stream();
     out << "{\"format\":\"" << widget_debug_artifact_format() << "\",\"root\":";
     append_widget_debug_json(out, root);
     out << "}\n";
@@ -3435,7 +3352,7 @@ std::string format_render_snapshot_tree(const RenderSnapshotNode& root) {
 }
 
 std::string format_render_snapshot_json(const RenderSnapshotNode& root) {
-    std::ostringstream out;
+    auto out = json_stream();
     append_render_snapshot_json(out, root);
     return out.str();
 }
@@ -3462,13 +3379,13 @@ Result<RenderSnapshotNode> load_render_snapshot_json_file(std::string_view path)
 }
 
 Result<void> save_render_snapshot_json_file(const RenderSnapshotNode& root, std::string_view path) {
-    std::ostringstream buffer;
+    auto buffer = json_stream();
     append_render_snapshot_file_json(buffer, root);
     return save_text_file(path, buffer.str(), "render snapshot file");
 }
 
 std::string format_frame_diagnostics_artifact_json(std::span<const FrameDiagnostics> frames) {
-    std::ostringstream out;
+    auto out = json_stream();
     append_frame_diagnostics_artifact_json(out, frames);
     return out.str();
 }
@@ -3495,7 +3412,7 @@ Result<void> save_frame_diagnostics_artifact_json_file(const FrameDiagnosticsArt
 
 std::string format_frame_diagnostics_trace_json(std::span<const FrameDiagnostics> frames,
                                                 std::span<const TraceEvent> extra_events) {
-    std::ostringstream out;
+    auto out = json_stream();
     out << "{\n  \"format\": \"" << frame_diagnostics_trace_export_format()
         << "\",\n  \"traceEvents\": [\n";
     bool first_event = true;
@@ -3599,7 +3516,7 @@ Result<TraceCapture> load_frame_diagnostics_trace_json_file(std::string_view pat
 
 Result<void> save_frame_diagnostics_trace_json_file(const TraceCapture& capture,
                                                     std::string_view path) {
-    std::ostringstream out;
+    auto out = json_stream();
     out << "{\n  \"format\": \"" << frame_diagnostics_trace_export_format()
         << "\",\n  \"traceEvents\": [\n";
     bool first_event = true;
