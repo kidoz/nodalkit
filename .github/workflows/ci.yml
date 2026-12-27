@@ -65,7 +65,7 @@ jobs:
         # Lint the files the Linux configuration actually compiles. Feeding
         # platform-mismatched sources (macOS .mm, Win32 .cpp) into a Linux
         # compile database makes clang-tidy interpolate flags for them,
-        # dropping -std=c++23 and producing bogus hard errors.
+        # dropping -std=c++20 and producing bogus hard errors.
         run: |
           jq -r '.[] | if (.file | startswith("/")) then .file else .directory + "/" + .file end' \
             build-clang-tidy/compile_commands.json \
