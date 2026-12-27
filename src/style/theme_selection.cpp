@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <nk/style/desktop_palette.h>
 #include <nk/style/theme.h>
 #include <nk/style/theme_selection.h>
@@ -198,6 +199,13 @@ void apply_text_scale(Theme& theme, float text_scale) {
     scale_metric_token(theme, "status-height", text_scale);
 }
 
+float relative_luminance(Color color) {
+    auto linear = [](float channel) {
+        return channel <= 0.04045F ? channel / 12.92F : std::pow((channel + 0.055F) / 1.055F, 2.4F);
+    };
+    return 0.2126F * linear(color.r) + 0.7152F * linear(color.g) + 0.0722F * linear(color.b);
+}
+
 void apply_accent_override(Theme& theme,
                            ColorScheme color_scheme,
                            const std::optional<Color>& accent_color) {
@@ -209,6 +217,21 @@ void apply_accent_override(Theme& theme,
     auto hover = color_scheme == ColorScheme::Dark ? lighten(accent, 0.12F) : darken(accent, 0.08F);
     auto pressed =
         color_scheme == ColorScheme::Dark ? darken(accent, 0.10F) : darken(accent, 0.18F);
+    // Choose the higher contrast ink, then keep it legible across button states.
+    const float luminance = relative_luminance(accent);
+    const bool black = (luminance + 0.05F) / 0.05F >= 1.05F / (luminance + 0.05F);
+    const auto readable = [black](Color fill) {
+        const float y = relative_luminance(fill);
+        return (black ? (y + 0.05F) / 0.05F : 1.05F / (y + 0.05F)) >= 4.5F;
+    };
+    if (!readable(hover)) {
+        hover = black ? lighten(accent, 0.08F) : darken(accent, 0.06F);
+    }
+    if (!readable(pressed)) {
+        pressed = black ? lighten(accent, 0.20F) : darken(accent, 0.18F);
+    }
+    theme.set_token("accent-contrast",
+                    StyleValue{black ? Color::from_rgb(0, 0, 0) : Color::from_rgb(255, 255, 255)});
     auto soft = color_scheme == ColorScheme::Dark ? lighten(accent, 0.10F) : lighten(accent, 0.72F);
 
     // The chosen accent is the *fill* color and is used unmodified in both

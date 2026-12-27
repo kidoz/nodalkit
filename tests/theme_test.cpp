@@ -950,6 +950,22 @@ TEST_CASE("Every resolved preference moves the theme it builds", "[theme][select
         REQUIRE(string_token(*theme, "transparency-mode") == "reduced");
     }
 
+    SECTION("accent overrides maintain legible suggested actions in both schemes") {
+        for (auto scheme : {nk::ColorScheme::Light, nk::ColorScheme::Dark}) {
+            selection.color_scheme_override = scheme;
+            for (auto accent : {nk::Color::from_rgb(0, 95, 184),
+                                nk::Color::from_rgb(118, 118, 118),
+                                nk::Color::from_rgb(245, 200, 40)}) {
+                selection.accent_color_override = accent;
+                auto theme = nk::make_theme(nk::resolve_theme_selection(selection, prefs), prefs);
+                auto ink = resolved_color(*theme, {"button", "suggested"}, "text-color");
+                for (auto token : {"accent-bg", "accent-hover", "accent-pressed"}) {
+                    REQUIRE(contrast_ratio(ink, color_token(*theme, token)) >= 4.5F);
+                }
+            }
+        }
+    }
+
     SECTION("accent override recolors the accent ramp and resolved rules") {
         selection.accent_color_override = nk::Color::from_rgb(200, 40, 40);
         auto theme = nk::make_theme(nk::resolve_theme_selection(selection, prefs), prefs);
