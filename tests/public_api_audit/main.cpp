@@ -200,6 +200,7 @@ void force_symbol_references() {
     (void)&nk::StringListModel::set_item;
     (void)&nk::Calendar::set_date_formatter;
     (void)&nk::Calendar::allocate;
+    (void)&nk::DataTable::reveal_row;
     (void)&nk::DataTable::begin_edit;
     (void)&nk::DataTable::commit_edit;
     (void)&nk::DataTable::cancel_edit;

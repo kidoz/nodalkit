@@ -56,6 +56,8 @@ public:
     void set_model(std::shared_ptr<AbstractListModel> model);
     [[nodiscard]] AbstractListModel* model() const;
 
+    /// Scroll the source row into view without changing selection. Respects the active sort.
+    void reveal_row(std::size_t source_row);
     void set_selection_model(std::shared_ptr<SelectionModel> model);
     [[nodiscard]] SelectionModel* selection_model() const;
 

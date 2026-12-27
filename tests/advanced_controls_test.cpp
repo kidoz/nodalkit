@@ -116,6 +116,30 @@ TEST_CASE("Autocomplete discards stale, dismissed, duplicate and detached result
     (void)loop.poll();
 }
 
+TEST_CASE("Revealing a sorted source row scrolls without changing selection") {
+    auto table = DataTable::create();
+    auto model = std::make_shared<StringListModel>(
+        std::vector<std::string>{"Z", "A", "B", "C", "D", "E", "F", "G"});
+    auto selection = std::make_shared<SelectionModel>();
+    table->set_model(model);
+    table->set_selection_model(selection);
+    table->set_columns({{.id = "title", .title = "Title", .width = 190}});
+    table->set_row_height(30);
+    table->set_header_height(30);
+    table->sort_by_column(0, DataTableSortDirection::Ascending);
+    table->reveal_row(0);
+    table->allocate({0, 0, 240, 92});
+    CHECK(selection->selected_rows().empty());
+    REQUIRE(table->handle_mouse_event(
+        {.type = MouseEvent::Type::Press, .x = 20, .y = 75, .button = 1}));
+    CHECK(selection->current_row() == 0);
+    table->reveal_row(1);
+    CHECK(selection->current_row() == 0);
+    REQUIRE(table->handle_mouse_event(
+        {.type = MouseEvent::Type::Press, .x = 20, .y = 44, .button = 1}));
+    CHECK(selection->current_row() == 1);
+}
+
 TEST_CASE("Editing resolves sorted source rows and keeps invalid drafts open") {
     Window host;
     auto table = DataTable::create();

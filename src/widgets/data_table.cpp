@@ -262,6 +262,7 @@ public:
         }
     }
 };
+
 struct DataTable::Impl {
     std::shared_ptr<Editor> editor;
     std::optional<std::size_t> editing;
@@ -278,6 +279,7 @@ struct DataTable::Impl {
     float header_height = 30.0F;
     std::size_t active_column = 0;
     float min_column_width = 56.0F;
+    std::optional<std::size_t> pending_reveal;
     float scroll_offset = 0.0F;
     float horizontal_scroll_offset = 0.0F;
     bool resizing_column = false;
@@ -480,12 +482,36 @@ void DataTable::finish_edit(bool restore_focus) {
     queue_redraw();
 }
 
+void DataTable::reveal_row(std::size_t source_row) {
+    impl_->pending_reveal.reset();
+    if (!impl_->model || source_row >= impl_->model->row_count()) {
+        return;
+    }
+    const auto row = view_row_for_source_row(source_row);
+    if (!row) {
+        return;
+    }
+    const auto body = table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
+    if (body.height <= 0) {
+        impl_->pending_reveal = source_row;
+        return;
+    }
+    const float top = static_cast<float>(*row) * impl_->row_height;
+    const float available = std::max(0.F, body.height - impl_->row_height);
+    const float next = std::clamp(impl_->scroll_offset, std::max(0.0F, top - available), top);
+    if (next != impl_->scroll_offset) {
+        impl_->scroll_offset = next;
+        queue_redraw();
+    }
+}
+
 void DataTable::set_model(std::shared_ptr<AbstractListModel> model) {
     if (impl_->model == model) {
         return;
     }
 
     cancel_edit();
+    impl_->pending_reveal.reset();
     impl_->model = std::move(model);
     impl_->display_model->set_source_model(impl_->model);
     reconnect_model();
@@ -657,6 +683,9 @@ SizeRequest DataTable::measure(const Constraints& /*constraints*/) const {
 
 void DataTable::allocate(const Rect& allocation) {
     Widget::allocate(allocation);
+    if (impl_->pending_reveal) {
+        reveal_row(*impl_->pending_reveal);
+    }
     clamp_scroll_offset(
         impl_->scroll_offset,
         impl_->display_model.get(),
@@ -814,17 +843,7 @@ bool DataTable::handle_key_event(const KeyEvent& event) {
             impl_->selection->select(source_row);
         }
 
-        const auto body = table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
-        const float row_top = static_cast<float>(view_row) * impl_->row_height;
-        const float row_bottom = row_top + impl_->row_height;
-        if (row_top < impl_->scroll_offset) {
-            impl_->scroll_offset = row_top;
-        } else if (row_bottom > impl_->scroll_offset + body.height) {
-            impl_->scroll_offset = row_bottom - body.height;
-        }
-        clamp_scroll_offset(
-            impl_->scroll_offset, impl_->display_model.get(), impl_->row_height, body.height);
-        queue_redraw();
+        reveal_row(source_row);
     };
 
     const auto row_count = impl_->display_model->row_count();
@@ -1054,6 +1073,7 @@ void DataTable::reconnect_model() {
 
     auto refresh = [this] {
         // Any external reset may replace or renumber source rows.
+        impl_->pending_reveal.reset();
         if (!impl_->committing) {
             cancel_edit();
         }
