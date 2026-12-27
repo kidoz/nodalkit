@@ -1,4 +1,6 @@
 #include "examples/trading_terminal/candlestick_chart.h"
+#include "examples/trading_terminal/instrument_chart_panel.h"
+#include "examples/trading_terminal/market_feed.h"
 #include "examples/trading_terminal/order_ticket.h"
 #include "examples/trading_terminal/orders_view.h"
 #include "examples/trading_terminal/trading_model.h"
@@ -6,9 +8,13 @@
 #include "examples/trading_terminal/watchlist_view.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <nk/accessibility/accessible.h>
 #include <nk/foundation/signal.h>
@@ -16,13 +22,17 @@
 #include <nk/platform/key_codes.h>
 #include <nk/ui_core/widget.h>
 #include <nk/widgets/button.h>
+#include <nk/widgets/combo_box.h>
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/label.h>
+#include <nk/widgets/list_view.h>
 #include <nk/widgets/scroll_area.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 TEST_CASE("Trading model seeds deterministic instruments and advances candles",
@@ -44,8 +54,8 @@ TEST_CASE("Trading model seeds deterministic instruments and advances candles",
     REQUIRE(instrument->candles.back().close != initial_candle_close);
     REQUIRE(instrument->candles.back().high >= instrument->last);
     REQUIRE(instrument->candles.back().low <= instrument->last);
-    REQUIRE(instrument->ask == instrument->last + 2);
-    REQUIRE(instrument->bid == instrument->last - 2);
+    REQUIRE(instrument->ask == instrument->last + 2 * trading::Cent);
+    REQUIRE(instrument->bid == instrument->last - 2 * trading::Cent);
 
     trading::TradingModel identical;
     identical.advance_market();
@@ -107,7 +117,7 @@ TEST_CASE("Market orders fill and position averages use execution prices", "[tra
 
 TEST_CASE("Working limit orders can fill later or be cancelled", "[trading_terminal]") {
     trading::TradingModel model;
-    const auto limit = model.selected_instrument()->ask - 1;
+    const auto limit = model.selected_instrument()->ask - trading::Cent;
     auto submitted =
         model.submit_order({"NODA", trading::OrderSide::Buy, trading::OrderType::Limit, 15, limit});
     REQUIRE(submitted);
@@ -123,7 +133,8 @@ TEST_CASE("Working limit orders can fill later or be cancelled", "[trading_termi
     REQUIRE(model.orders().back().average_fill_price <= limit);
     REQUIRE(model.find_position("NODA")->quantity == 15);
 
-    const auto unmarketable_sell_limit = model.find_instrument("ORBT")->bid + 100000;
+    const auto unmarketable_sell_limit =
+        model.find_instrument("ORBT")->bid + 100000 * trading::Cent;
     auto working = model.submit_order(
         {"ORBT", trading::OrderSide::Sell, trading::OrderType::Limit, 5, unmarketable_sell_limit});
     REQUIRE(working);
@@ -134,11 +145,11 @@ TEST_CASE("Working limit orders can fill later or be cancelled", "[trading_termi
 }
 
 TEST_CASE("Trading price formatting preserves cents and signs", "[trading_terminal]") {
-    REQUIRE(trading::format_price(18450) == "$184.50");
-    REQUIRE(trading::format_price(5) == "$0.05");
-    REQUIRE(trading::format_price(-1205) == "-$12.05");
-    REQUIRE(trading::format_signed_price(1205) == "+$12.05");
-    REQUIRE(trading::format_signed_price(-1205) == "-$12.05");
+    REQUIRE(trading::format_price(18450 * trading::Cent) == "$184.50");
+    REQUIRE(trading::format_price(5 * trading::Cent) == "$0.05");
+    REQUIRE(trading::format_price(-1205 * trading::Cent) == "-$12.05");
+    REQUIRE(trading::format_signed_price(1205 * trading::Cent) == "+$12.05");
+    REQUIRE(trading::format_signed_price(-1205 * trading::Cent) == "-$12.05");
 }
 
 TEST_CASE("Candlestick chart supports zoom and pointer or keyboard inspection",
@@ -196,7 +207,7 @@ TEST_CASE("Order ticket preserves edits across quotes and emits requests without
     ticket.set_side(trading::OrderSide::Sell);
     ticket.set_order_type(trading::OrderType::Limit);
     ticket.set_quantity(17);
-    ticket.set_limit_price(12345);
+    ticket.set_limit_price(12345 * trading::Cent);
 
     model.advance_market();
     ticket.set_instrument(*model.selected_instrument(), false);
@@ -205,7 +216,7 @@ TEST_CASE("Order ticket preserves edits across quotes and emits requests without
     REQUIRE(request.side == trading::OrderSide::Sell);
     REQUIRE(request.type == trading::OrderType::Limit);
     REQUIRE(request.quantity == 17);
-    REQUIRE(request.limit_price == 12345);
+    REQUIRE(request.limit_price == 12345 * trading::Cent);
 
     auto* price = find_widget<nk::SpinButton>(
         *ticket.widget(), [](const auto& input) { return input.precision() == 2; });
@@ -245,7 +256,7 @@ TEST_CASE("Orders view retains source order identity across sorting and refresh"
     const auto first =
         model->submit_order({"NODA", trading::OrderSide::Buy, trading::OrderType::Limit, 10, 1});
     const auto second = model->submit_order(
-        {"NODA", trading::OrderSide::Sell, trading::OrderType::Limit, 10, 1000000});
+        {"NODA", trading::OrderSide::Sell, trading::OrderType::Limit, 10, 1000000 * trading::Cent});
     REQUIRE(first);
     REQUIRE(second);
     trading::OrdersView orders(model);
@@ -353,3 +364,210 @@ TEST_CASE("Compact terminal keeps order entry and activity reachable after resiz
     CHECK(orders.widget()->is_visible());
     CHECK(ticket.request().quantity == 25);
 }
+
+TEST_CASE("Paper equity follows fractional fills, reductions and reversals", "[trading_terminal]") {
+    using namespace trading;
+    TradingModel model(true);
+    REQUIRE(model.equity() == 100000);
+    auto* btc = model.find_instrument_mut("BTC");
+    REQUIRE(btc);
+    const OrderRequest buy{"BTC", OrderSide::Buy, OrderType::Market, 0.25};
+    CHECK_FALSE(model.submit_order(buy));
+    model.quote(*btc, 99 * Dollar, 100 * Dollar, 10, 0);
+    CHECK_FALSE(model.submit_order({"BTC", OrderSide::Buy, OrderType::Market, 1001}));
+    CHECK_FALSE(model.submit_order({"BTC", OrderSide::Buy, OrderType::Market, 0.000001}));
+    CHECK_FALSE(model.submit_order(
+        {"BTC", OrderSide::Buy, OrderType::Market, std::numeric_limits<double>::quiet_NaN()}));
+    REQUIRE(model.orders().empty());
+    REQUIRE(model.submit_order(buy));
+    CHECK(model.floating() == -0.25);
+    model.quote(*btc, 110 * Dollar, 111 * Dollar, 11, 100);
+    CHECK(model.equity() == 100002.5);
+    REQUIRE(model.submit_order({"BTC", OrderSide::Sell, OrderType::Market, 0.10}));
+    CHECK(model.realized() == 1);
+    CHECK(model.floating() == 1.5);
+    REQUIRE(model.submit_order({"BTC", OrderSide::Sell, OrderType::Market, 0.40}));
+    CHECK(model.realized() == 2.5);
+    CHECK(model.floating() == -0.25);
+    CHECK(model.find_position("BTC")->quantity == -0.25);
+    REQUIRE(model.submit_order(buy));
+    CHECK(model.find_position("BTC")->quantity == 0);
+    CHECK(model.equity() == 100002.25);
+    CHECK(format_price(60521 * 100) == "$60.521");
+    CHECK(format_quantity(0.00001) == "0.00001");
+}
+
+TEST_CASE("Paper limits wait for a fresh crossing quote after reconnect", "[trading_terminal]") {
+    using namespace trading;
+    TradingModel model(true);
+    auto& sol = *model.find_instrument_mut("SOL");
+    model.quote(sol, 60521 * 100, 60522 * 100, 500, 0);
+    REQUIRE(model.submit_order({"SOL", OrderSide::Buy, OrderType::Limit, 0.011, 60521 * 100}));
+    model.expire_quotes(5001);
+    CHECK_FALSE(sol.tradable);
+    CHECK_FALSE(model.submit_order({"SOL", OrderSide::Buy, OrderType::Market, 0.1}));
+    model.quote(sol, 60519 * 100, 60520 * 100, 499, 5002);
+    CHECK_FALSE(sol.tradable);
+    CHECK(model.orders().back().status == OrderStatus::Working);
+    model.disconnect();
+    model.quote(sol, 60519 * 100, 60520 * 100, 501, 6000);
+    CHECK(model.orders().back().status == OrderStatus::Filled);
+    CHECK(model.orders().back().average_fill_price == 60520 * 100);
+    OrderTicket ticket;
+    ticket.set_instrument(sol, true);
+    ticket.set_quantity(0.00012);
+    ticket.set_order_type(OrderType::Limit);
+    ticket.set_limit_price(60521 * 100);
+    ticket.set_instrument(sol, false);
+    CHECK(ticket.request().quantity == 0.00012);
+    CHECK(ticket.request().limit_price == 60521 * 100);
+}
+
+TEST_CASE("Working orders recheck buying power when they cross", "[trading_terminal]") {
+    using namespace trading;
+    TradingModel model(true);
+    auto& btc = *model.find_instrument_mut("BTC");
+    model.quote(btc, 50000 * Dollar, 50001 * Dollar, 1, 1);
+    REQUIRE(model.submit_order({"BTC", OrderSide::Buy, OrderType::Limit, 1.5, 49999 * Dollar}));
+    REQUIRE(model.submit_order({"BTC", OrderSide::Buy, OrderType::Market, 1.0}));
+    model.quote(btc, 49998 * Dollar, 49999 * Dollar, 2, 2);
+    CHECK(model.orders().front().status == OrderStatus::Cancelled);
+    CHECK(model.find_position("BTC")->quantity == 1);
+}
+
+#ifdef TRADING_FEED
+TEST_CASE("Hyperliquid updates quotes, depth, timeframes and recent trades", "[trading_terminal]") {
+    using namespace trading;
+    auto model = std::make_shared<TradingModel>(true);
+    const auto& item = *model->selected_instrument();
+    REQUIRE(apply_message(
+        *model,
+        R"({"channel":"l2Book","data":{"coin":"BTC","time":10,"levels":[[{"px":"100","sz":"0.02"}],[{"px":"101","sz":"0.01"}]]}})",
+        5));
+    CHECK(item.bid == 100 * Dollar);
+    CHECK(item.asks.front().size == 0.01);
+    REQUIRE(apply_message(
+        *model,
+        R"({"channel":"bbo","data":{"coin":"BTC","time":11,"bbo":[{"px":"101.01"},{"px":"102"}]}})",
+        6));
+    CHECK(item.bid == 101 * Dollar + Cent);
+    REQUIRE(apply_message(
+        *model,
+        R"({"channel":"activeAssetCtx","data":{"coin":"BTC","ctx":{"prevDayPx":"95.5","dayNtlVlm":"12000.2"}}})",
+        7));
+    CHECK(item.previous_close == 9550 * Cent);
+    CHECK(item.volume == 12000.2);
+    const auto trades =
+        R"({"channel":"trades","data":[{"coin":"BTC","px":"101.01","sz":"0.0001","time":12,"tid":33,"side":"B"}]})";
+    REQUIRE(apply_message(*model, trades, 8));
+    REQUIRE(apply_message(*model, trades, 9));
+    REQUIRE(item.trades.size() == 1);
+    CHECK(item.trades.front().buy);
+    CHECK(item.last == item.bid);
+    REQUIRE(apply_message(
+        *model,
+        R"({"channel":"candle","data":{"s":"BTC","i":"5m","t":120,"o":"100","h":"102","l":"99","c":"102","v":"0.2"}})",
+        10));
+    REQUIRE(apply_message(
+        *model,
+        R"({"channel":"post","data":{"response":{"payload":{"type":"candleSnapshot","data":[{"s":"BTC","i":"5m","t":120,"o":"100","h":"101","l":"99","c":"101","v":"0.1"}]}}}})",
+        11));
+    REQUIRE(item.series(1).size() == 1);
+    CHECK(item.series(1).back().close == 102 * Dollar);
+    CHECK(item.candles.empty());
+    InstrumentChartPanel panel;
+    panel.set_instrument(item);
+    auto* interval = find_widget<nk::ComboBox>(*panel.widget());
+    auto* chart = find_widget<CandlestickChart>(*panel.widget());
+    REQUIRE(interval);
+    REQUIRE(chart);
+    CHECK(chart->visible_candle_count() == 0);
+    interval->set_selected_index(1);
+    panel.set_instrument(item);
+    CHECK(chart->visible_candle_count() == 1);
+    CHECK(chart->accessible()->value().find("1970-01-01  00:00 UTC") != std::string::npos);
+    WatchlistView watchlist(model);
+    watchlist.refresh();
+    auto* tabs = find_widget<nk::TabBar>(*watchlist.widget());
+    REQUIRE(tabs);
+    watchlist.show_trades();
+    CHECK(tabs->selected_index() == 1);
+    auto* table = dynamic_cast<nk::ListView*>(tabs->tab_page(1));
+    REQUIRE(table);
+    CHECK(table->model()->display_text(0).starts_with("Buy 0.0001 at $101.01"));
+    REQUIRE(model->select_instrument(1));
+    watchlist.refresh();
+    CHECK(table->model()->row_count() == 0);
+}
+
+TEST_CASE("Malformed and crossed books never fill orders", "[trading_terminal]") {
+    trading::TradingModel model(true);
+    CHECK_FALSE(trading::apply_message(model, "{", 0));
+    CHECK_FALSE(trading::apply_message(
+        model, R"({"channel":"bbo","data":{"coin":"BTC","time":1,"bbo":[null,null]}})", 0));
+    CHECK_FALSE(trading::apply_message(
+        model,
+        R"({"channel":"l2Book","data":{"coin":"BTC","time":1,"levels":[[{"px":"101","sz":"1"}],[{"px":"99","sz":"1"}]]}})",
+        0));
+    CHECK_FALSE(model.selected_instrument()->tradable);
+}
+
+TEST_CASE("Replay reads recorded quotes locally and pauses at EOF", "[trading_terminal]") {
+    using namespace trading;
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("nk-replay-" +
+                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    {
+        std::ofstream file(path);
+        file
+            << "100\t"
+            << R"({"channel":"bbo","data":{"coin":"BTC","time":1,"bbo":[{"px":"99"},{"px":"100"}]}})"
+            << '\n';
+    }
+    {
+        TradingModel model(true);
+        MarketFeed feed({Mode::Replay, path});
+        feed.tick(model);
+        CHECK(model.selected_instrument()->tradable);
+        CHECK(model.selected_instrument()->ask == 100 * Dollar);
+        feed.tick(model);
+        CHECK(feed.finished());
+        CHECK_FALSE(model.selected_instrument()->tradable);
+        CHECK_THROWS_AS(MarketFeed(FeedOptions{Mode::Live, path}), std::runtime_error);
+    }
+    std::filesystem::remove(path);
+}
+
+TEST_CASE("Hyperliquid maintains all subscriptions across heartbeats",
+          "[.live][trading_terminal]") {
+    using namespace std::chrono_literals;
+    using namespace trading;
+    TradingModel model(true);
+    MarketFeed feed({Mode::Live, {}});
+    const auto start = std::chrono::steady_clock::now();
+    std::uint64_t initial_revision = 0;
+    while (std::chrono::steady_clock::now() - start < 15s) {
+        feed.tick(model);
+        if (!initial_revision && std::chrono::steady_clock::now() - start > 5s) {
+            initial_revision = model.market_revision();
+        }
+        std::this_thread::sleep_for(100ms);
+    }
+    INFO(feed.status());
+    REQUIRE(initial_revision > 0);
+    REQUIRE(model.market_revision() > initial_revision);
+    REQUIRE(feed.connected());
+    for (const auto& item : model.instruments()) {
+        INFO(item.symbol);
+        CHECK(item.tradable);
+        CHECK(item.ask > item.bid);
+        CHECK(item.previous_close > 0);
+        CHECK_FALSE(item.bids.empty());
+        CHECK_FALSE(item.asks.empty());
+        CHECK_FALSE(item.trades.empty());
+        for (std::size_t interval = 0; interval < Intervals.size(); ++interval) {
+            CHECK(item.series(interval).size() == 96);
+        }
+    }
+}
+#endif

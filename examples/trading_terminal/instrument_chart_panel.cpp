@@ -3,6 +3,7 @@
 #include "candlestick_chart.h"
 #include "trading_model.h"
 
+#include <algorithm>
 #include <nk/foundation/types.h>
 #include <nk/ui_core/widget.h>
 #include <nk/widgets/box.h>
@@ -40,6 +41,11 @@ InstrumentChartPanel::InstrumentChartPanel() {
     zoom_in->ensure_accessible().set_name("Zoom in");
     zoom_in->ensure_accessible().set_description("Zoom in (Plus)");
     auto reset = nk::Button::create("Reset chart");
+    interval_ = nk::ComboBox::create();
+    interval_->ensure_accessible().set_name("Candle interval");
+    interval_->set_items(std::vector<std::string>(Intervals.begin(), Intervals.end()));
+    interval_->set_selected_index(0);
+    controls->append(interval_);
     controls->append(zoom_out);
     controls->append(zoom_in);
     controls->append(reset);
@@ -53,13 +59,23 @@ InstrumentChartPanel::InstrumentChartPanel() {
 
 void InstrumentChartPanel::set_instrument(const Instrument& instrument) {
     instrument_name_->set_text(instrument.symbol + "  •  " + instrument.name);
-    last_price_->set_text(trading::format_price(instrument.last));
+    last_price_->set_text(instrument.last != 0 ? trading::format_price(instrument.last) : "—");
     price_change_->set_text(
-        trading::format_signed_price(instrument.last - instrument.previous_close) + "  (" +
-        format_percent(instrument.last, instrument.previous_close) + ")");
-    quote_summary_->set_text("Bid " + trading::format_price(instrument.bid) + "   Ask " +
-                             trading::format_price(instrument.ask) + "   Volume " +
-                             format_volume(instrument.volume));
-    chart_->set_data(instrument.symbol, instrument.candles);
+        instrument.last == 0 || instrument.previous_close == 0
+            ? ""
+            : trading::format_signed_price(instrument.last - instrument.previous_close) + "  (" +
+                  format_percent(instrument.last, instrument.previous_close) + ")");
+    quote_summary_->set_text(!instrument.tradable
+                                 ? "Waiting for a fresh quote"
+                                 : "Bid " + trading::format_price(instrument.bid) + "   Ask " +
+                                       trading::format_price(instrument.ask) +
+                                       (instrument.crypto ? "   24h vol $" : "   Volume ") +
+                                       format_volume(instrument.volume));
+    interval_->set_visible(instrument.crypto);
+    const auto index =
+        instrument.crypto ? static_cast<std::size_t>(std::max(0, interval_->selected_index())) : 0;
+    chart_->set_data(instrument.symbol + "  •  " +
+                         (instrument.crypto ? Intervals.at(index) : "Simulated"),
+                     instrument.series(index));
 }
 } // namespace trading

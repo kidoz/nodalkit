@@ -1,2 +1,5 @@
 option('vulkan', type : 'feature', value : 'auto',
        description : 'Build the Vulkan renderer on Windows and Linux')
+
+option('trading_feed', type : 'feature', value : 'auto',
+       description : 'Hyperliquid market data and replay in the trading terminal example')

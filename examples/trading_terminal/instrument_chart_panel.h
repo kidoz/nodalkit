@@ -6,6 +6,7 @@
 #include <memory>
 #include <nk/foundation/signal.h>
 #include <nk/widgets/box.h>
+#include <nk/widgets/combo_box.h>
 #include <nk/widgets/label.h>
 #include <vector>
 
@@ -29,6 +30,7 @@ private:
     std::shared_ptr<nk::Label> price_change_;
     std::shared_ptr<nk::Label> quote_summary_;
     std::shared_ptr<CandlestickChart> chart_;
+    std::shared_ptr<nk::ComboBox> interval_;
     std::vector<nk::ScopedConnection> connections_;
 };
 } // namespace trading

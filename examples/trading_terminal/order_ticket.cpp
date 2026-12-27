@@ -98,20 +98,34 @@ void OrderTicket::update_submit_label() {
 
 void OrderTicket::update_notional() {
     const Price unit_price = type_selector_->selected_index() == 1
-                                 ? static_cast<Price>(std::llround(price_input_->value() * 100.0))
+                                 ? static_cast<Price>(std::llround(price_input_->value() * Dollar))
                                  : (side_selector_->selected_index() == 1 ? bid_ : ask_);
-    const auto quantity = static_cast<Price>(quantity_input_->value());
-    notional_label_->set_text("Estimated notional: " +
-                              trading::format_price(unit_price * quantity));
+    const auto quantity = quantity_input_->value();
+    notional_label_->set_text(
+        "Estimated notional: " +
+        trading::format_money(static_cast<double>(unit_price) * quantity / Dollar));
     update_submit_label();
 }
 
 void OrderTicket::set_instrument(const Instrument& instrument, bool reset_limit_price) {
+    const bool initialize = symbol_.empty() && instrument.crypto;
+    const bool first_quote = ask_ == 0 && instrument.ask > 0;
+    if (initialize) {
+        quantity_input_->set_precision(5);
+        quantity_input_->set_range(0.00001, 1000000.0);
+        quantity_input_->set_step(0.01);
+        quantity_input_->set_value(0.01);
+        price_input_->set_precision(5);
+        price_input_->set_range(0.00001, 1000000.0);
+        price_input_->set_step(0.001);
+    }
+    submit_button_->set_sensitive(instrument.tradable);
     symbol_ = instrument.symbol;
     bid_ = instrument.bid;
     ask_ = instrument.ask;
-    ticket_instrument_->set_text(instrument.symbol + "  •  " + format_price(instrument.last));
-    if (reset_limit_price) {
+    ticket_instrument_->set_text(instrument.symbol + "  •  " +
+                                 (instrument.last == 0 ? "—" : format_price(instrument.last)));
+    if (first_quote || reset_limit_price) {
         set_limit_price(instrument.ask);
     }
     update_notional();
@@ -125,12 +139,12 @@ void OrderTicket::set_order_type(OrderType type) {
     type_selector_->set_selected_index(type == OrderType::Limit ? 1 : 0);
 }
 
-void OrderTicket::set_quantity(int quantity) {
+void OrderTicket::set_quantity(double quantity) {
     quantity_input_->set_value(quantity);
 }
 
 void OrderTicket::set_limit_price(Price price) {
-    price_input_->set_value(static_cast<double>(price) / 100.0);
+    price_input_->set_value(static_cast<double>(price) / Dollar);
 }
 
 void OrderTicket::set_feedback(const std::string& message) {
@@ -142,8 +156,8 @@ OrderRequest OrderTicket::request() const {
         .symbol = symbol_,
         .side = side_selector_->selected_index() == 1 ? OrderSide::Sell : OrderSide::Buy,
         .type = type_selector_->selected_index() == 1 ? OrderType::Limit : OrderType::Market,
-        .quantity = static_cast<int>(quantity_input_->value()),
-        .limit_price = static_cast<Price>(std::llround(price_input_->value() * 100.0)),
+        .quantity = std::round(quantity_input_->value() * 100000) / 100000,
+        .limit_price = static_cast<Price>(std::llround(price_input_->value() * Dollar)),
     };
 }
 } // namespace trading

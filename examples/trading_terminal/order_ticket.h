@@ -27,7 +27,7 @@ public:
     void set_instrument(const Instrument& instrument, bool reset_limit_price);
     void set_side(OrderSide side);
     void set_order_type(OrderType type);
-    void set_quantity(int quantity);
+    void set_quantity(double quantity);
     void set_limit_price(Price price);
     void set_feedback(const std::string& message);
     [[nodiscard]] OrderRequest request() const;

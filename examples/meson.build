@@ -49,17 +49,32 @@ executable('showcase',
     dependencies : nk_dep,
 )
 
+trading_feed = get_option('trading_feed')
+trading_curl = dependency('libcurl', version : '>=8.13.0', method : 'pkg-config', required : trading_feed)
+trading_json = dependency('nlohmann_json', version : '>=3.10', method : 'pkg-config', required : trading_feed)
+trading_deps = [nk_dep]
+trading_args = []
+trading_sources = files(
+    'trading_terminal/trading_terminal_app.cpp',
+    'trading_terminal/trading_model.cpp',
+    'trading_terminal/market_feed.cpp',
+    'trading_terminal/candlestick_chart.cpp',
+    'trading_terminal/order_ticket.cpp',
+    'trading_terminal/orders_view.cpp',
+    'trading_terminal/watchlist_view.cpp',
+    'trading_terminal/positions_view.cpp',
+    'trading_terminal/instrument_chart_panel.cpp',
+)
+if trading_curl.found() and trading_json.found()
+    trading_deps += [trading_curl, trading_json, dependency('threads')]
+    trading_args += ['-DTRADING_FEED']
+    trading_sources += files('trading_terminal/hyperliquid.cpp')
+endif
+
+summary('Trading terminal feed', trading_curl.found() and trading_json.found())
 executable('trading_terminal',
-    [
-        'trading_terminal/main.cpp',
-        'trading_terminal/trading_terminal_app.cpp',
-        'trading_terminal/trading_model.cpp',
-        'trading_terminal/candlestick_chart.cpp',
-        'trading_terminal/order_ticket.cpp',
-        'trading_terminal/orders_view.cpp',
-        'trading_terminal/watchlist_view.cpp',
-        'trading_terminal/positions_view.cpp',
-        'trading_terminal/instrument_chart_panel.cpp',
-    ],
-    dependencies : nk_dep,
+    'trading_terminal/main.cpp',
+    trading_sources,
+    dependencies : trading_deps,
+    cpp_args : trading_args,
 )

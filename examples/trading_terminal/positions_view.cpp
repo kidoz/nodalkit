@@ -20,7 +20,8 @@ PositionsView::PositionsView(std::shared_ptr<TradingModel> model) : model_(std::
         [model = model_] { return model->positions().size(); },
         [model = model_](std::size_t row) { return model->positions()[row].symbol; });
     auto positions_page = nk::Box::create(nk::Orientation::Vertical, 7.0F);
-    auto account_summary = nk::Label::create("Demo account  •  USD  •  Simulated P&L");
+    auto account_summary =
+        nk::Label::create("Paper account  •  USD  •  Longs marked at bid, shorts at ask");
     positions_page->append(account_summary);
     empty_hint_ = nk::Label::create("No open positions. Filled orders create positions here.");
     empty_hint_->add_style_class("muted");
@@ -39,7 +40,7 @@ PositionsView::PositionsView(std::shared_ptr<TradingModel> model) : model_(std::
          .width = 110.0F,
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
-                 return std::to_string(model->positions()[row].quantity);
+                 return format_quantity(model->positions()[row].quantity);
              }},
         {.id = "average",
          .title = "Average price",
@@ -63,14 +64,14 @@ PositionsView::PositionsView(std::shared_ptr<TradingModel> model) : model_(std::
          .width = 150.0F,
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
-                 const auto& position = model->positions()[row];
-                 const auto* instrument = model->find_instrument(position.symbol);
-                 if (instrument == nullptr) {
-                     return std::string("—");
-                 }
-                 const Price pnl = (instrument->last - position.average_price) *
-                                   static_cast<Price>(position.quantity);
-                 return trading::format_signed_price(pnl);
+                 return format_money(model->unrealized(model->positions()[row]), true);
+             }},
+        {.id = "realized",
+         .title = "Realized P&L",
+         .width = 150.0F,
+         .text =
+             [model = model_](const nk::AbstractListModel&, std::size_t row) {
+                 return format_money(model->positions()[row].realized, true);
              }},
     });
     positions_table_->set_vertical_stretch(1);

@@ -1,12 +1,14 @@
 #include "trading_terminal_app.h"
 
 #include "instrument_chart_panel.h"
+#include "market_feed.h"
 #include "order_ticket.h"
 #include "orders_view.h"
 #include "positions_view.h"
 #include "trading_model.h"
 #include "watchlist_view.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -29,6 +31,7 @@
 #include <nk/widgets/tab_bar.h>
 #include <nk/widgets/toast_overlay.h>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,7 +62,7 @@ std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlis
     auto workspace = nk::SplitView::create(nk::Orientation::Horizontal);
     workspace->set_start_child(watchlist);
     workspace->set_end_child(center_right);
-    workspace->set_position(0.29F);
+    workspace->set_position(0.31F);
     workspace->set_min_start_size(330.0F);
     workspace->set_min_end_size(740.0F);
 
@@ -131,8 +134,41 @@ std::shared_ptr<nk::Widget> build_workspace(std::shared_ptr<nk::Widget> watchlis
 
 namespace {
 
+using trading::Mode;
 using trading::OrderType;
 using trading::TradingModel;
+
+trading::FeedOptions feed_options(int argc, char** argv) {
+    trading::FeedOptions options;
+    bool live = false;
+    bool replay = false;
+    bool record = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view argument(argv[i]);
+        if (argument == "--live") {
+            live = true;
+        } else if (argument.starts_with("--replay=") || argument.starts_with("--record=")) {
+            if (record || replay || argument.size() == 9) {
+                throw std::invalid_argument("Provide one nonempty recording or replay path.");
+            }
+            record = argument.starts_with("--record=");
+            replay = !record;
+            options.file = argument.substr(9);
+        } else if (!argument.starts_with("--screenshot-dir=")) {
+            throw std::invalid_argument("Usage: trading_terminal [--live [--record=FILE] | "
+                                        "--replay=FILE] [--screenshot-dir=DIR]");
+        }
+    }
+    if ((live && replay) || (record && !live)) {
+        throw std::invalid_argument("Use --live [--record=FILE] or --replay=FILE.");
+    }
+    if (live) {
+        options.mode = Mode::Live;
+    } else if (replay) {
+        options.mode = Mode::Replay;
+    }
+    return options;
+}
 
 std::optional<std::filesystem::path> screenshot_directory(int argc, char** argv) {
     constexpr std::string_view Prefix = "--screenshot-dir=";
@@ -147,14 +183,17 @@ std::optional<std::filesystem::path> screenshot_directory(int argc, char** argv)
 
 class TradingTerminalUI {
 public:
-    TradingTerminalUI(nk::Application& app, std::optional<std::filesystem::path> screenshot_dir)
+    TradingTerminalUI(nk::Application& app,
+                      trading::FeedOptions options,
+                      std::optional<std::filesystem::path> screenshot_dir)
         : app_(app)
         , window_({
-              .title = "Nodal Trade — Simulation",
+              .title = "Nodal Trade — Paper trading",
               .width = 1440,
               .height = 900,
           })
-        , model_(std::make_shared<TradingModel>())
+        , model_(std::make_shared<TradingModel>(options.mode != Mode::Simulation))
+        , feed_(std::move(options))
         , screenshot_dir_(std::move(screenshot_dir)) {
         build_ui();
     }
@@ -172,11 +211,30 @@ public:
         market_timer_ = app_.event_loop().set_interval(
             std::chrono::milliseconds(250),
             [this] {
-                model_->advance_market();
+                if (capturing_) {
+                    return;
+                }
+                feed_.tick(*model_);
                 refresh_market();
+                if (screenshot_dir_ && feed_.mode() != Mode::Simulation) {
+                    const bool ready =
+                        std::ranges::all_of(model_->instruments(), [](const auto& item) {
+                            return item.tradable && !item.trades.empty() && !item.bids.empty() &&
+                                   item.candles.size() >= 48 &&
+                                   std::ranges::all_of(item.history, [](const auto& bars) {
+                                       return bars.size() >= 48;
+                                   });
+                        });
+                    if (ready && (feed_.mode() == Mode::Replay || feed_.connected())) {
+                        run_scripted_capture();
+                    } else if (feed_.finished() || ++attempts_ >= 100) {
+                        std::cerr << "Market data unavailable: " << feed_.status() << '\n';
+                        app_.quit(1);
+                    }
+                }
             },
             "trading-terminal-market-tick");
-        if (screenshot_dir_) {
+        if (screenshot_dir_ && feed_.mode() == Mode::Simulation) {
             (void)app_.event_loop().set_timeout(std::chrono::milliseconds(100),
                                                 [this] { run_scripted_capture(); });
         }
@@ -190,9 +248,12 @@ private:
 
         auto top_bar = nk::Box::create(nk::Orientation::Horizontal, 10.0F);
         top_bar->append(nk::Label::create("Nodal Trade"));
-        auto simulation = nk::Label::create("SIMULATION");
-        simulation->set_tooltip("Deterministic simulated market data. No real orders are placed.");
-        top_bar->append(simulation);
+        const auto mode = feed_.mode();
+        auto source = nk::Label::create(mode == Mode::Live     ? "LIVE  •  Hyperliquid"
+                                        : mode == Mode::Replay ? "REPLAY"
+                                                               : "SIMULATION");
+        source->set_tooltip("Market data source. All orders stay in the local paper account.");
+        top_bar->append(source);
 
         symbol_selector_ = nk::ComboBox::create();
         symbol_selector_->set_searchable(true);
@@ -206,11 +267,8 @@ private:
         symbol_selector_->set_horizontal_stretch(1);
         top_bar->append(symbol_selector_);
 
-        auto account_selector = nk::ComboBox::create();
-        account_selector->ensure_accessible().set_name("Account");
-        account_selector->set_items({"Demo account  •  USD"});
-        account_selector->set_selected_index(0);
-        top_bar->append(account_selector);
+        account_ = nk::Label::create();
+        top_bar->append(account_);
         root->append(top_bar);
 
         watchlist_ = std::make_unique<trading::WatchlistView>(model_);
@@ -229,7 +287,7 @@ private:
         root->append(workspace);
 
         status_bar_ = nk::StatusBar::create();
-        status_bar_->set_segments({"SIMULATED DATA", "Feed connected", "Gateway connected"});
+        status_bar_->set_segments({feed_.status(), "", ""});
         status_bar_->set_trailing("No real orders");
         root->append(status_bar_);
 
@@ -263,6 +321,7 @@ private:
         watchlist_->set_selected_instrument(index);
         syncing_selection_ = false;
         refresh_selected_instrument(true);
+        watchlist_->refresh();
     }
 
     void refresh_all() {
@@ -271,6 +330,13 @@ private:
     }
 
     void refresh_market() {
+        const auto& instrument = *model_->selected_instrument();
+        account_->set_text("Paper equity  " + trading::format_money(model_->equity()));
+        status_bar_->set_segment(
+            0, feed_.status() + (instrument.tradable ? "" : "  •  Trading paused"));
+        status_bar_->set_segment(1, "Realized  " + trading::format_money(model_->realized(), true));
+        status_bar_->set_segment(2,
+                                 "Unrealized  " + trading::format_money(model_->floating(), true));
         watchlist_->refresh();
         orders_->refresh();
         positions_->refresh();
@@ -297,7 +363,8 @@ private:
         const std::string message = "Order " + std::to_string(result.value()) + " " +
                                     std::string(trading::order_status_name(order.status)) +
                                     "  •  " + std::string(trading::order_side_name(order.side)) +
-                                    " " + std::to_string(order.quantity) + " " + order.symbol;
+                                    " " + trading::format_quantity(order.quantity) + " " +
+                                    order.symbol;
         show_feedback(message, false);
         refresh_market();
         return result.value();
@@ -342,6 +409,7 @@ private:
     }
 
     void run_scripted_capture() {
+        capturing_ = true;
         std::error_code error;
         std::filesystem::create_directories(*screenshot_dir_, error);
         if (error) {
@@ -355,12 +423,19 @@ private:
         const std::uint64_t filled_order = submit_order(ticket_->request());
         ticket_->set_order_type(OrderType::Limit);
         const auto* instrument = model_->selected_instrument();
-        ticket_->set_limit_price(instrument->ask - 200);
+        ticket_->set_limit_price(instrument->ask / 2);
         const std::uint64_t working_order = submit_order(ticket_->request());
         cancel_order_by_id(working_order);
         save_screenshot(*screenshot_dir_ / "terminal-orders.ppm");
 
-        if (filled_order == 0 || working_order == 0 || screenshot_failed_) {
+        if (feed_.mode() != Mode::Simulation) {
+            watchlist_->show_trades();
+            save_screenshot(*screenshot_dir_ / "terminal-trades.ppm");
+        }
+
+        if (filled_order == 0 || working_order == 0 || screenshot_failed_ ||
+            model_->orders().front().status != trading::OrderStatus::Filled ||
+            model_->orders().back().status != trading::OrderStatus::Cancelled) {
             std::cerr << "trading_terminal smoke: FAILED\n";
             app_.quit(1);
             return;
@@ -373,6 +448,10 @@ private:
     nk::Application& app_;
     nk::Window window_;
     std::shared_ptr<TradingModel> model_;
+    trading::MarketFeed feed_;
+    std::shared_ptr<nk::Label> account_;
+    int attempts_ = 0;
+    bool capturing_ = false;
     std::optional<std::filesystem::path> screenshot_dir_;
     nk::CallbackHandle market_timer_;
     bool screenshot_failed_ = false;
@@ -391,7 +470,13 @@ private:
 } // namespace
 
 int run_trading_terminal(int argc, char** argv) {
-    nk::Application app(argc, argv);
-    TradingTerminalUI terminal(app, screenshot_directory(argc, argv));
-    return terminal.run();
+    try {
+        auto options = feed_options(argc, argv);
+        nk::Application app(argc, argv);
+        TradingTerminalUI terminal(app, std::move(options), screenshot_directory(argc, argv));
+        return terminal.run();
+    } catch (const std::exception& error) {
+        std::cerr << "trading_terminal: " << error.what() << '\n';
+        return 1;
+    }
 }

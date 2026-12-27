@@ -243,16 +243,10 @@ test('showcase_navigation', test_showcase_navigation)
 
 test_trading_terminal_model = executable('test_trading_terminal_model',
     'trading_terminal_model_test.cpp',
-    '../examples/trading_terminal/trading_terminal_app.cpp',
-    '../examples/trading_terminal/trading_model.cpp',
-    '../examples/trading_terminal/candlestick_chart.cpp',
-    '../examples/trading_terminal/order_ticket.cpp',
-    '../examples/trading_terminal/orders_view.cpp',
-    '../examples/trading_terminal/watchlist_view.cpp',
-    '../examples/trading_terminal/positions_view.cpp',
-    '../examples/trading_terminal/instrument_chart_panel.cpp',
+    trading_sources,
     include_directories : include_directories('..'),
-    dependencies : [nk_dep, catch2_test_dep],
+    cpp_args : trading_args,
+    dependencies : trading_deps + [catch2_test_dep],
 )
 test('trading_terminal_model', test_trading_terminal_model)
 

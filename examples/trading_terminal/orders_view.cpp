@@ -67,14 +67,14 @@ OrdersView::OrdersView(std::shared_ptr<TradingModel> model) : model_(std::move(m
              }},
         {.id = "quantity",
          .title = "Qty",
-         .width = 64.0F,
+         .width = 96.0F,
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
-                 return std::to_string(model->orders()[row].quantity);
+                 return format_quantity(model->orders()[row].quantity);
              }},
         {.id = "price",
          .title = "Limit",
-         .width = 86.0F,
+         .width = 110.0F,
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  const auto& order = model->orders()[row];
@@ -83,7 +83,7 @@ OrdersView::OrdersView(std::shared_ptr<TradingModel> model) : model_(std::move(m
              }},
         {.id = "fill",
          .title = "Avg fill",
-         .width = 88.0F,
+         .width = 110.0F,
          .text =
              [model = model_](const nk::AbstractListModel&, std::size_t row) {
                  const auto& order = model->orders()[row];

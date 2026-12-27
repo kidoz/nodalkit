@@ -1,7 +1,7 @@
 #include "trading_model.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -20,33 +20,28 @@ Instrument make_instrument(std::string symbol,
                            Price starting_price,
                            Price previous_close,
                            std::uint32_t seed) {
-    Instrument instrument{
-        .symbol = std::move(symbol),
-        .name = std::move(name),
-        .previous_close = previous_close,
-        .last = 0,
-        .bid = 0,
-        .ask = 0,
-        .volume = 0,
-        .candles = {},
-    };
-
-    Price price = starting_price;
+    Instrument instrument;
+    instrument.symbol = std::move(symbol);
+    instrument.name = std::move(name);
+    instrument.previous_close = previous_close * Cent;
+    instrument.tradable = true;
+    Price price = starting_price * Cent;
     for (int index = 0; index < 64; ++index) {
         const Price open = price;
         const Price movement = static_cast<Price>(next_random(seed) % 61U) - 30;
-        const Price close = std::max<Price>(100, open + movement);
-        const Price high = std::max(open, close) + static_cast<Price>(next_random(seed) % 17U);
-        const Price low =
-            std::max<Price>(1, std::min(open, close) - static_cast<Price>(next_random(seed) % 17U));
-        const std::uint64_t volume = 1000 + (next_random(seed) % 9000U);
+        const Price close = std::max<Price>(Dollar, open + movement * Cent);
+        const Price high =
+            std::max(open, close) + static_cast<Price>(next_random(seed) % 17U) * Cent;
+        const Price low = std::max<Price>(
+            Cent, std::min(open, close) - static_cast<Price>(next_random(seed) % 17U) * Cent);
+        const double volume = 1000 + (next_random(seed) % 9000U);
         instrument.candles.push_back({open, high, low, close, volume});
         price = close;
     }
 
     instrument.last = price;
-    instrument.bid = price - 2;
-    instrument.ask = price + 2;
+    instrument.bid = price - 2 * Cent;
+    instrument.ask = price + 2 * Cent;
     instrument.volume = 250000 + (next_random(seed) % 500000U);
     return instrument;
 }
@@ -60,7 +55,20 @@ std::uint64_t price_magnitude(Price price) {
 
 } // namespace
 
-TradingModel::TradingModel() {
+const std::vector<Candle>& Instrument::series(std::size_t interval) const {
+    return interval == 0 ? candles : history.at(interval - 1);
+}
+
+TradingModel::TradingModel(bool crypto) {
+    if (crypto) {
+        for (auto symbol : Symbols) {
+            auto& instrument = instruments_.emplace_back();
+            instrument.symbol = symbol;
+            instrument.name = "Perpetual";
+            instrument.crypto = true;
+        }
+        return;
+    }
     instruments_.push_back(make_instrument("NODA", "Nodal Systems", 18450, 18320, 0x11111111U));
     instruments_.push_back(make_instrument("ORBT", "Orbit Networks", 9275, 9340, 0x22222222U));
     instruments_.push_back(make_instrument("LUMN", "Lumenworks", 14620, 14480, 0x33333333U));
@@ -111,13 +119,54 @@ bool TradingModel::select_instrument(std::size_t index) {
     return true;
 }
 
+void TradingModel::disconnect() {
+    for (auto& item : instruments_) {
+        item.tradable = false;
+        item.bids.clear();
+        item.asks.clear();
+    }
+}
+
+void TradingModel::begin_tick(std::int64_t now) {
+    expire_quotes(now);
+    for (auto& item : instruments_) {
+        item.movement = 0;
+    }
+}
+
+void TradingModel::expire_quotes(std::int64_t now) {
+    for (auto& item : instruments_) {
+        if (item.crypto && now - item.received > 5000) {
+            item.tradable = false;
+        }
+    }
+}
+
+void TradingModel::quote(
+    Instrument& item, Price bid, Price ask, std::int64_t time, std::int64_t received) {
+    if (time <= item.quote_time || bid <= 0 || ask <= bid) {
+        return;
+    }
+    item.quote_time = time;
+    item.received = received;
+    item.bid = bid;
+    item.ask = ask;
+    item.tradable = true;
+    ++market_revision_;
+    match_orders();
+}
+
 void TradingModel::advance_market() {
+    if (instruments_.front().crypto) {
+        return;
+    }
     ++market_revision_;
     for (auto& instrument : instruments_) {
         const Price movement = static_cast<Price>(next_random(random_state_) % 15U) - 7;
-        instrument.last = std::max<Price>(100, instrument.last + movement);
-        instrument.bid = instrument.last - 2;
-        instrument.ask = instrument.last + 2;
+        instrument.movement = static_cast<int>(movement > 0) - static_cast<int>(movement < 0);
+        instrument.last = std::max<Price>(Dollar, instrument.last + movement * Cent);
+        instrument.bid = instrument.last - 2 * Cent;
+        instrument.ask = instrument.last + 2 * Cent;
         const auto trade_volume = 10 + (next_random(random_state_) % 190U);
         instrument.volume += trade_volume;
 
@@ -136,13 +185,17 @@ void TradingModel::advance_market() {
         }
     }
 
+    match_orders();
+}
+
+void TradingModel::match_orders() {
     bool order_changed = false;
     for (auto& order : orders_) {
         if (order.status != OrderStatus::Working || order.type != OrderType::Limit) {
             continue;
         }
         const auto* instrument = find_instrument(order.symbol);
-        if (instrument == nullptr) {
+        if (instrument == nullptr || !instrument->tradable) {
             continue;
         }
         if (order.side == OrderSide::Buy && order.limit_price >= instrument->ask) {
@@ -163,32 +216,42 @@ nk::Result<std::uint64_t> TradingModel::submit_order(const OrderRequest& request
     if (instrument == nullptr) {
         return nk::Unexpected<std::string>("Unknown instrument: " + request.symbol);
     }
-    if (request.quantity <= 0 || request.quantity > 1000000) {
-        return nk::Unexpected<std::string>("Quantity must be between 1 and 1,000,000.");
+    if (!instrument->tradable) {
+        return nk::Unexpected<std::string>("Waiting for a fresh quote.");
     }
-    if (request.type == OrderType::Limit && request.limit_price <= 0) {
-        return nk::Unexpected<std::string>("Limit price must be greater than zero.");
+    if (!std::isfinite(request.quantity) || request.quantity < 0.00001 ||
+        request.quantity > 1000000 ||
+        std::round(request.quantity * 100000) / 100000 != request.quantity) {
+        return nk::Unexpected<std::string>(
+            "Use a positive quantity with at most five decimal places.");
+    }
+    if (request.type == OrderType::Limit &&
+        (request.limit_price <= 0 || request.limit_price > 1000000 * Dollar)) {
+        return nk::Unexpected<std::string>("Limit price must be positive and at most $1,000,000.");
     }
 
     Order order{
-        .id = next_order_id_++,
+        .id = next_order_id_,
         .symbol = request.symbol,
         .side = request.side,
         .type = request.type,
         .quantity = request.quantity,
         .limit_price = request.type == OrderType::Limit ? request.limit_price : 0,
     };
+    const auto quote_price = order.side == OrderSide::Buy ? instrument->ask : instrument->bid;
+    const bool crosses = order.side == OrderSide::Buy ? order.limit_price >= quote_price
+                                                      : order.limit_price <= quote_price;
+    const bool immediate = order.type == OrderType::Market || crosses;
+    if (!affordable(order, immediate ? quote_price : order.limit_price)) {
+        return nk::Unexpected<std::string>("Insufficient paper buying power.");
+    }
+    ++next_order_id_;
     orders_.push_back(order);
     auto& submitted = orders_.back();
 
-    if (submitted.type == OrderType::Market) {
-        fill_order(submitted, submitted.side == OrderSide::Buy ? instrument->ask : instrument->bid);
-    } else if (submitted.side == OrderSide::Buy && submitted.limit_price >= instrument->ask) {
-        fill_order(submitted, instrument->ask);
-    } else if (submitted.side == OrderSide::Sell && submitted.limit_price <= instrument->bid) {
-        fill_order(submitted, instrument->bid);
+    if (immediate) {
+        fill_order(submitted, quote_price);
     }
-
     ++order_revision_;
     return submitted.id;
 }
@@ -215,11 +278,62 @@ std::uint64_t TradingModel::position_revision() const {
     return position_revision_;
 }
 
+double TradingModel::unrealized(const Position& position) const {
+    const auto* item = find_instrument(position.symbol);
+    if (!item || position.quantity == 0) {
+        return 0;
+    }
+    const auto mark = position.quantity > 0 ? item->bid : item->ask;
+    return static_cast<double>(mark - position.average_price) * position.quantity / Dollar;
+}
+
+double TradingModel::realized() const {
+    double sum = 0;
+    for (const auto& position : positions_) {
+        sum += position.realized;
+    }
+    return sum;
+}
+
+double TradingModel::floating() const {
+    double sum = 0;
+    for (const auto& position : positions_) {
+        sum += unrealized(position);
+    }
+    return sum;
+}
+
+double TradingModel::equity() const {
+    return 100000.0 + realized() + floating();
+}
+
+bool TradingModel::affordable(const Order& order, Price price) const {
+    double net = order.side == OrderSide::Buy ? order.quantity : -order.quantity;
+    double exposure = 0;
+    for (const auto& position : positions_) {
+        if (position.symbol == order.symbol) {
+            net += position.quantity;
+            if (std::abs(net) <= std::abs(position.quantity)) {
+                return true;
+            }
+        } else {
+            const auto* item = find_instrument(position.symbol);
+            exposure += std::abs(position.quantity) *
+                        static_cast<double>(position.quantity > 0 ? item->bid : item->ask);
+        }
+    }
+    return exposure + std::abs(net) * static_cast<double>(price) <= equity() * Dollar;
+}
+
 void TradingModel::fill_order(Order& order, Price execution_price) {
+    if (!affordable(order, execution_price)) {
+        order.status = OrderStatus::Cancelled;
+        return;
+    }
     order.average_fill_price = execution_price;
     order.status = OrderStatus::Filled;
 
-    const int delta = order.side == OrderSide::Buy ? order.quantity : -order.quantity;
+    const double delta = order.side == OrderSide::Buy ? order.quantity : -order.quantity;
     auto iterator = std::ranges::find(positions_, order.symbol, &Position::symbol);
     if (iterator == positions_.end()) {
         positions_.push_back({order.symbol, delta, execution_price});
@@ -228,20 +342,24 @@ void TradingModel::fill_order(Order& order, Price execution_price) {
     }
 
     auto& position = *iterator;
-    const int previous_quantity = position.quantity;
-    const int new_quantity = previous_quantity + delta;
-    if (previous_quantity == 0 || ((previous_quantity > 0) == (delta > 0))) {
-        const auto previous_absolute = static_cast<Price>(std::abs(previous_quantity));
-        const auto added_absolute = static_cast<Price>(std::abs(delta));
+    const double previous = position.quantity;
+    const double net = std::round((previous + delta) * 100000) / 100000;
+    if (previous == 0 || ((previous > 0) == (delta > 0))) {
         position.average_price =
-            ((position.average_price * previous_absolute) + (execution_price * added_absolute)) /
-            (previous_absolute + added_absolute);
-    } else if (new_quantity == 0) {
-        position.average_price = 0;
-    } else if ((new_quantity > 0) != (previous_quantity > 0)) {
-        position.average_price = execution_price;
+            std::llround(((static_cast<double>(position.average_price) * previous) +
+                          (static_cast<double>(execution_price) * delta)) /
+                         net);
+    } else {
+        const double closed = std::min(std::abs(previous), order.quantity);
+        position.realized += static_cast<double>(execution_price - position.average_price) *
+                             std::copysign(closed, previous) / Dollar;
+        if (net == 0) {
+            position.average_price = 0;
+        } else if ((net > 0) != (previous > 0)) {
+            position.average_price = execution_price;
+        }
     }
-    position.quantity = new_quantity;
+    position.quantity = net;
     ++position_revision_;
 }
 
@@ -256,15 +374,34 @@ std::string format_percent(Price current, Price previous) {
     return stream.str();
 }
 
-std::string format_volume(std::uint64_t volume) {
+std::string format_quantity(double quantity) {
+    std::ostringstream stream;
+    stream << std::fixed << std::setprecision(5) << quantity;
+    auto text = stream.str();
+    text.erase(text.find_last_not_of('0') + 1);
+    if (text.back() == '.') {
+        text.pop_back();
+    }
+    return text;
+}
+
+std::string format_money(double amount, bool sign) {
+    std::ostringstream stream;
+    stream << (amount < 0 ? "-$"
+               : sign     ? "+$"
+                          : "$")
+           << std::fixed << std::setprecision(2) << std::abs(amount);
+    return stream.str();
+}
+
+std::string format_volume(double volume) {
     std::ostringstream stream;
     if (volume >= 1000000) {
-        stream << std::fixed << std::setprecision(2) << static_cast<double>(volume) / 1000000.0
-               << "M";
+        stream << std::fixed << std::setprecision(2) << volume / 1000000.0 << "M";
     } else if (volume >= 1000) {
-        stream << std::fixed << std::setprecision(1) << static_cast<double>(volume) / 1000.0 << "K";
+        stream << std::fixed << std::setprecision(1) << volume / 1000.0 << "K";
     } else {
-        stream << volume;
+        return format_quantity(volume);
     }
     return stream.str();
 }
@@ -272,9 +409,13 @@ std::string format_volume(std::uint64_t volume) {
 std::string format_price(Price price) {
     const auto magnitude = price_magnitude(price);
     std::ostringstream stream;
-    stream << (price < 0 ? "-$" : "$") << (magnitude / 100U) << '.' << std::setw(2)
-           << std::setfill('0') << (magnitude % 100U);
-    return stream.str();
+    stream << (price < 0 ? "-$" : "$") << (magnitude / Dollar) << '.' << std::setw(5)
+           << std::setfill('0') << (magnitude % Dollar);
+    auto text = stream.str();
+    while (text.back() == '0' && text.size() - text.find('.') > 3) {
+        text.pop_back();
+    }
+    return text;
 }
 
 std::string format_signed_price(Price price) {

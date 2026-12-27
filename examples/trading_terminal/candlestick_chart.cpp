@@ -1,14 +1,26 @@
 #include "candlestick_chart.h"
 
+#include "trading_model.h"
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iomanip>
+#include <memory>
 #include <nk/accessibility/accessible.h>
 #include <nk/accessibility/role.h>
+#include <nk/foundation/types.h>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/text/font.h>
+#include <optional>
+#include <sstream>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace trading {
 
@@ -16,6 +28,19 @@ namespace {
 
 constexpr int MinVisibleCandles = 12;
 constexpr int MaxVisibleCandles = 96;
+
+std::string candle_time(std::int64_t timestamp) {
+    using namespace std::chrono;
+    const sys_time<milliseconds> instant{milliseconds{timestamp}};
+    const auto date = floor<days>(instant);
+    const auto day = year_month_day{date};
+    const auto clock = hh_mm_ss(floor<minutes>(instant - date));
+    std::ostringstream stream;
+    stream << int(day.year()) << '-' << std::setfill('0') << std::setw(2) << unsigned(day.month())
+           << '-' << std::setw(2) << unsigned(day.day()) << "  " << std::setw(2)
+           << clock.hours().count() << ':' << std::setw(2) << clock.minutes().count() << " UTC";
+    return stream.str();
+}
 
 nk::FontDescriptor chart_font(float size = 11.0F, nk::FontWeight weight = nk::FontWeight::Regular) {
     return {
@@ -178,8 +203,15 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
 
     ctx.add_rounded_rect(bounds, background, 8.0F);
     ctx.add_border(bounds, border, 1.0F, 8.0F);
+    std::string title = symbol_;
+    if (!candles_.empty()) {
+        const auto time = candles_.at(cursor_index_.value_or(candles_.size() - 1)).time;
+        if (time > 0) {
+            title += "  •  " + candle_time(time);
+        }
+    }
     ctx.add_text({bounds.x + 12.0F, bounds.y + 11.0F},
-                 symbol_ + "  •  1m  •  SIMULATED",
+                 title,
                  muted,
                  chart_font(12.0F, nk::FontWeight::Medium));
 
@@ -190,14 +222,14 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
     }
 
     const std::size_t first = first_visible_index();
-    const std::size_t count = static_cast<std::size_t>(visible_candle_count());
-    Price minimum = candles_[first].low;
-    Price maximum = candles_[first].high;
-    std::uint64_t maximum_volume = 1;
+    const auto count = static_cast<std::size_t>(visible_candle_count());
+    Price minimum = candles_.at(first).low;
+    Price maximum = candles_.at(first).high;
+    double maximum_volume = 0.00001;
     for (std::size_t index = first; index < first + count; ++index) {
-        minimum = std::min(minimum, candles_[index].low);
-        maximum = std::max(maximum, candles_[index].high);
-        maximum_volume = std::max(maximum_volume, candles_[index].volume);
+        minimum = std::min(minimum, candles_.at(index).low);
+        maximum = std::max(maximum, candles_.at(index).high);
+        maximum_volume = std::max(maximum_volume, candles_.at(index).volume);
     }
     const Price padding = std::max<Price>(1, (maximum - minimum) / 20);
     minimum -= padding;
@@ -220,7 +252,7 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
     const float body_width = std::max(2.0F, step * 0.62F);
     ctx.push_rounded_clip(plot, 0.0F);
     for (std::size_t offset = 0; offset < count; ++offset) {
-        const auto& candle = candles_[first + offset];
+        const auto& candle = candles_.at(first + offset);
         const float center_x = plot.x + ((static_cast<float>(offset) + 0.5F) * step);
         const auto color = candle.close >= candle.open ? rising : falling;
         ctx.add_line(
@@ -249,7 +281,7 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
 
     if (cursor_index_ && *cursor_index_ >= first && *cursor_index_ < first + count) {
         const auto offset = *cursor_index_ - first;
-        const auto& candle = candles_[*cursor_index_];
+        const auto& candle = candles_.at(*cursor_index_);
         const float center_x = plot.x + ((static_cast<float>(offset) + 0.5F) * step);
         ctx.add_line({center_x, plot.y}, {center_x, plot.bottom()}, accent);
         ctx.add_line({plot.x, price_y(candle.close)},
@@ -258,11 +290,11 @@ void CandlestickChart::draw(nk::SnapshotContext& ctx, nk::Rect bounds) {
     }
     ctx.pop_container();
 
-    const auto& inspected = candles_[cursor_index_.value_or(candles_.size() - 1)];
+    const auto& inspected = candles_.at(cursor_index_.value_or(candles_.size() - 1));
     const std::string summary =
         "O " + format_price(inspected.open) + "   H " + format_price(inspected.high) + "   L " +
         format_price(inspected.low) + "   C " + format_price(inspected.close) + "   Vol " +
-        std::to_string(inspected.volume);
+        format_volume(inspected.volume);
     ctx.add_text({bounds.x + 12.0F, bounds.bottom() - 24.0F}, summary, text, chart_font(11.5F));
 }
 
@@ -286,20 +318,21 @@ void CandlestickChart::update_accessible_summary() {
         return;
     }
     const auto index = cursor_index_.value_or(candles_.size() - 1);
-    const auto& candle = candles_[index];
+    const auto& candle = candles_.at(index);
     const std::string prefix =
         cursor_index_ ? "Candle " + std::to_string(index + 1) : "Latest candle";
-    accessible.set_value(prefix + ". Open " + format_price(candle.open) + ", high " +
+    const auto time = candle.time > 0 ? " " + candle_time(candle.time) : std::string{};
+    accessible.set_value(prefix + time + ". Open " + format_price(candle.open) + ", high " +
                          format_price(candle.high) + ", low " + format_price(candle.low) +
                          ", close " + format_price(candle.close) + ", volume " +
-                         std::to_string(candle.volume));
+                         format_volume(candle.volume));
 }
 
 nk::Rect CandlestickChart::plot_rect(nk::Rect bounds) const {
     return {
         bounds.x + 12.0F,
         bounds.y + 36.0F,
-        std::max(0.0F, bounds.width - 82.0F),
+        std::max(0.0F, bounds.width - 94.0F),
         std::max(0.0F, bounds.height - 70.0F),
     };
 }
