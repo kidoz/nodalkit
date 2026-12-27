@@ -71,8 +71,9 @@ std::size_t FilterListModel::map_to_source(std::size_t row) const {
 }
 
 std::optional<std::size_t> FilterListModel::map_from_source(std::size_t source_row) const {
-    const auto iter = std::find(rows_.begin(), rows_.end(), source_row);
-    if (iter == rows_.end()) {
+    // rebuild() visits source rows in ascending order, even with gaps.
+    const auto iter = std::ranges::lower_bound(rows_, source_row);
+    if (iter == rows_.end() || *iter != source_row) {
         return std::nullopt;
     }
     return static_cast<std::size_t>(std::distance(rows_.begin(), iter));

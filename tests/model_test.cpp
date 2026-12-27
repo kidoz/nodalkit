@@ -518,3 +518,23 @@ TEST_CASE("TreeModel indexes deeply nested expanded nodes", "[model][tree]") {
     model.set_expanded(root, true);
     CHECK(model.visible_node_at(depth - 1) == leaf);
 }
+
+TEST_CASE("FilterListModel reverse lookup handles holes and source changes", "[model]") {
+    auto source = std::make_shared<nk::StringListModel>();
+    nk::FilterListModel filtered(source, [](const auto& model, std::size_t row) {
+        return model.display_text(row) == "keep";
+    });
+    CHECK_FALSE(filtered.map_from_source(0));
+    for (const auto* item : {"skip", "keep", "skip", "keep"}) {
+        source->append(item);
+    }
+    CHECK_FALSE(filtered.map_from_source(0));
+    CHECK(filtered.map_from_source(1) == 0);
+    CHECK_FALSE(filtered.map_from_source(2));
+    CHECK(filtered.map_from_source(3) == 1);
+    CHECK_FALSE(filtered.map_from_source(4));
+    source->remove(0);
+    CHECK(filtered.map_from_source(0) == 0);
+    CHECK(filtered.map_from_source(2) == 1);
+    CHECK_FALSE(filtered.map_from_source(3));
+}
