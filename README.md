@@ -25,7 +25,9 @@ These Windows screenshots show the `desktop_controls` and `professional_controls
 <summary>Trading terminal on Windows</summary>
 
 The [trading terminal](examples/trading_terminal) combines a watchlist,
-a custom candlestick chart and an order form using simulated data.
+an interactive candlestick chart and a $100,000 paper account. Run the
+offline simulation or use the optional Hyperliquid feed to view market depth,
+follow recent trades and replay a recorded session.
 
 ![Trading terminal with a price chart, volume bars and a table of filled and cancelled orders](docs/screenshots/trading-terminal.webp)
 

@@ -21,7 +21,7 @@ showcase *args="":
     meson compile -C {{builddir}} showcase
     {{builddir}}/examples/showcase {{args}}
 
-# Build and run the simulated trading-terminal demo
+# Build and run the paper trading terminal (optional --live or --replay=FILE)
 trading-terminal *args="":
     meson compile -C {{builddir}} trading_terminal
     {{builddir}}/examples/trading_terminal {{args}}
