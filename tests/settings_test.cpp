@@ -3,6 +3,7 @@
 
 #include <barrier>
 #include <catch2/catch_test_macros.hpp>
+#include <clocale>
 #include <filesystem>
 #include <fstream>
 #include <nk/model/settings.h>
@@ -65,6 +66,27 @@ TEST_CASE("doubles round-trip at full precision through save and load", "[settin
     REQUIRE(reloaded.load());
     CHECK(reloaded.get_double("precise") == precise);
     CHECK(reloaded.get_double("large") == large);
+}
+
+TEST_CASE("Settings use decimal points regardless of the numeric locale", "[settings]") {
+    nk::Settings settings("unused");
+    const std::string original = std::setlocale(LC_NUMERIC, nullptr);
+    for (const char* locale : {"de-DE", "de_DE.UTF-8", "fr_FR.UTF-8"}) {
+        if (std::setlocale(LC_NUMERIC, locale) != nullptr) {
+            break;
+        }
+    }
+    settings.set_double("scale", 1.5);
+    const auto value = settings.get_double("scale", -1);
+    std::setlocale(LC_NUMERIC, original.c_str());
+    CHECK(settings.get_string("scale") == "1.5");
+    CHECK(value == 1.5);
+    settings.set_string("scale", "1,5");
+    CHECK(settings.get_double("scale", -1) == -1);
+    settings.set_string("scale", "  +1.25e2");
+    CHECK(settings.get_double("scale") == 125);
+    settings.set_string("scale", "1e9999");
+    CHECK(settings.get_double("scale", -1) == -1);
 }
 
 TEST_CASE("missing keys and bad parses return the fallback", "[settings]") {

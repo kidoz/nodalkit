@@ -11,6 +11,7 @@
 #include <fstream>
 #include <nk/model/settings.h>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #if !defined(_WIN32)
@@ -30,6 +31,26 @@
 namespace nk {
 
 namespace {
+
+// Keep accepting leading whitespace and an explicit plus in hand-edited settings.
+template <typename T> T parse_numeric_setting(std::string_view text, T fallback) {
+    const auto start = text.find_first_not_of(" \t\r\n\f\v");
+    if (start == std::string_view::npos) {
+        return fallback;
+    }
+    text.remove_prefix(start);
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-')) {
+            return fallback;
+        }
+    }
+    T value{};
+    const auto* begin = text.data();
+    const auto* end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
+    return ec == std::errc{} && ptr == end ? value : fallback;
+}
 
 constexpr std::size_t MaxSettingsBytes = 1U << 20;
 constexpr std::array<char, 16> kHexDigits = {
@@ -291,16 +312,7 @@ void Settings::set_int(std::string_view key, std::int64_t value) {
 
 std::int64_t Settings::get_int(std::string_view key, std::int64_t fallback) const {
     const auto it = values_.find(key);
-    if (it == values_.end() || it->second.empty()) {
-        return fallback;
-    }
-    errno = 0;
-    char* end = nullptr;
-    const long long parsed = std::strtoll(it->second.c_str(), &end, 10);
-    if (errno != 0 || end == it->second.c_str() || end != it->second.data() + it->second.size()) {
-        return fallback;
-    }
-    return static_cast<std::int64_t>(parsed);
+    return it == values_.end() ? fallback : parse_numeric_setting(it->second, fallback);
 }
 
 void Settings::set_bool(std::string_view key, bool value) {
@@ -332,16 +344,7 @@ void Settings::set_double(std::string_view key, double value) {
 
 double Settings::get_double(std::string_view key, double fallback) const {
     const auto it = values_.find(key);
-    if (it == values_.end() || it->second.empty()) {
-        return fallback;
-    }
-    errno = 0;
-    char* end = nullptr;
-    const double parsed = std::strtod(it->second.c_str(), &end);
-    if (errno != 0 || end == it->second.c_str() || end != it->second.data() + it->second.size()) {
-        return fallback;
-    }
-    return parsed;
+    return it == values_.end() ? fallback : parse_numeric_setting(it->second, fallback);
 }
 
 void Settings::set_string_list(std::string_view key, const std::vector<std::string>& values) {
