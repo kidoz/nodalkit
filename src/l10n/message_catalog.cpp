@@ -20,12 +20,12 @@ namespace {
 using Messages = std::map<std::string, std::string, std::less<>>;
 
 std::string_view trim(std::string_view text) {
-    constexpr std::string_view kWhitespace = " \t";
-    const auto first = text.find_first_not_of(kWhitespace);
+    constexpr std::string_view Whitespace = " \t";
+    const auto first = text.find_first_not_of(Whitespace);
     if (first == std::string_view::npos) {
         return {};
     }
-    const auto last = text.find_last_not_of(kWhitespace);
+    const auto last = text.find_last_not_of(Whitespace);
     return text.substr(first, last - first + 1);
 }
 
@@ -137,9 +137,9 @@ parse_error(const std::filesystem::path& path, std::size_t line_number, std::str
 
 Result<void>
 parse_catalog(std::string_view contents, const std::filesystem::path& path, Messages& messages) {
-    constexpr std::string_view kBom = "\xEF\xBB\xBF";
-    if (contents.starts_with(kBom)) {
-        contents.remove_prefix(kBom.size());
+    constexpr std::string_view Utf8Bom = "\xEF\xBB\xBF";
+    if (contents.starts_with(Utf8Bom)) {
+        contents.remove_prefix(Utf8Bom.size());
     }
     if (!is_valid_utf8(contents)) {
         return Unexpected(path.string() + ": input is not valid UTF-8");
@@ -196,14 +196,10 @@ bool valid_argument_name(std::string_view name) {
     if (name.empty()) {
         return false;
     }
-    for (const unsigned char ch : name) {
-        const bool valid = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-                           (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
-        if (!valid) {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::all_of(name, [](unsigned char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+               ch == '_' || ch == '-' || ch == '.';
+    });
 }
 
 } // namespace
@@ -262,8 +258,9 @@ std::string MessageCatalog::translate(std::string_view message_id,
             i += 2;
             continue;
         }
-        if (pattern[i] != '{') {
-            translated.push_back(pattern[i++]);
+        if (const char ch = pattern.at(i); ch != '{') {
+            translated.push_back(ch);
+            ++i;
             continue;
         }
 
