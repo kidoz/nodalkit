@@ -258,6 +258,12 @@ void Window::present() {
             impl_->surface = app->platform_backend().create_surface(impl_->config, *this);
         }
     }
+#ifdef __APPLE__
+    // Host callbacks can measure text before the first frame is scheduled.
+    if (impl_->text_shaper) {
+        impl_->text_shaper->set_scale_factor(scale_factor());
+    }
+#endif
     if (surface_was_null && impl_->surface && impl_->native_toolbar.has_value()) {
         impl_->surface->set_native_toolbar(&*impl_->native_toolbar);
         sync_native_toolbar_state();
@@ -472,6 +478,12 @@ void Window::dispatch_window_event(const WindowEvent& event) {
         }
         break;
     case WindowEvent::Type::ScaleFactorChanged:
+#ifdef __APPLE__
+        if (impl_->text_shaper) {
+            impl_->text_shaper->set_scale_factor(event.scale_factor);
+        }
+        impl_->needs_layout = true;
+#endif
         impl_->scale_factor_signal.emit(event.scale_factor);
         if (*alive) {
             request_frame(FrameRequestReason::ScaleFactorChanged);

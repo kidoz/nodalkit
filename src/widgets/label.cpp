@@ -132,6 +132,12 @@ float Label::height_for_width(float width) const {
     if (!wrapping_ || width <= 0.0F) {
         return measure(Constraints::unbounded()).natural_height;
     }
+#ifdef __APPLE__
+    // CoreText caches wrapped metrics and invalidates them on backing scale changes.
+    if (host_window() != nullptr) {
+        return Label::measure({.max_width = width}).natural_height;
+    }
+#endif
     if (std::abs(cached_hfw_width_ - width) < 0.1F &&
         cached_hfw_text_scale_ == detail::text_scale()) {
         return cached_hfw_height_;

@@ -93,6 +93,29 @@ struct FontReleaser {
 
 using FontHandle = std::unique_ptr<std::remove_pointer_t<CTFontRef>, FontReleaser>;
 
+struct LineMetrics {
+    CGSize size;
+    CGFloat ascent;
+    CGFloat descent;
+};
+
+LineMetrics line_metrics(CTLineRef line) {
+    LineMetrics metrics{};
+    CGFloat leading = 0;
+    metrics.size.width =
+        CTLineGetTypographicBounds(line, &metrics.ascent, &metrics.descent, &leading);
+    metrics.size.height = metrics.ascent + metrics.descent + leading;
+    return metrics;
+}
+
+Size logical_size(CGSize pixels, float scale) {
+    // Round at the same pixel boundary as the bitmap, then return logical points.
+    return {
+        .width = static_cast<float>(std::ceil(pixels.width)) / scale,
+        .height = static_cast<float>(std::ceil(pixels.height)) / scale,
+    };
+}
+
 CTFontRef create_ct_font(const FontDescriptor& font) {
     NSString* family = font.family.empty() ? @".AppleSystemUIFont"
                                            : [NSString stringWithUTF8String:font.family.c_str()];
@@ -207,6 +230,13 @@ struct CoreTextShaper::Impl {
         return static_cast<CTFontRef>(CFRetain(fonts.front().font.get()));
     }
 
+    CTFontRef retain_measurement_font(FontDescriptor font) {
+        // CoreText spacing depends on font size. Renderers already pass pixel
+        // fonts to shape() and shape_wrapped(), but layout passes points.
+        font.size *= scale_factor;
+        return retain_font(font);
+    }
+
     static bool cacheable(const MeasureLookup& key) {
         return key.text.size() <= MaxCachedTextBytes &&
                key.font.family.size() <= MaxCachedFamilyBytes && std::isfinite(key.font.size) &&
@@ -283,18 +313,17 @@ Size CoreTextShaper::measure(std::string_view text, const FontDescriptor& font) 
         return *cached;
     }
     @autoreleasepool {
-        CTFontRef ct_font = impl_->retain_font(font);
+        CTFontRef ct_font = impl_->retain_measurement_font(font);
         CFAttributedStringRef attr_str = create_attributed_string(text, ct_font, {0, 0, 0, 1});
 
         CTLineRef line = CTLineCreateWithAttributedString(attr_str);
-        CGRect bounds = CTLineGetBoundsWithOptions(line, 0);
+        const auto bounds = line_metrics(line);
 
         CFRelease(line);
         CFRelease(attr_str);
         CFRelease(ct_font);
 
-        const Size measured{static_cast<float>(std::ceil(bounds.size.width)),
-                            static_cast<float>(std::ceil(bounds.size.height))};
+        const Size measured = logical_size(bounds.size, impl_->scale_factor);
         impl_->insert_measure(key, measured);
         return measured;
     }
@@ -308,17 +337,13 @@ CoreTextShaper::shape(std::string_view text, const FontDescriptor& font, Color c
 
         CTLineRef line = CTLineCreateWithAttributedString(attr_str);
 
-        // Measure.
-        CGFloat ascent = 0;
-        CGFloat descent = 0;
-        CGFloat leading = 0;
-        double line_width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
-        const int w = static_cast<int>(std::ceil(line_width));
-        const int h = static_cast<int>(std::ceil(ascent + descent + leading));
+        const auto metrics = line_metrics(line);
+        const int w = static_cast<int>(std::ceil(metrics.size.width));
+        const int h = static_cast<int>(std::ceil(metrics.size.height));
 
         ShapedText result;
         result.set_text_size({static_cast<float>(w), static_cast<float>(h)});
-        result.set_baseline(static_cast<float>(ascent));
+        result.set_baseline(static_cast<float>(metrics.ascent));
 
         if (w > 0 && h > 0) {
             // Rasterize into an RGBA8 bitmap.
@@ -342,7 +367,7 @@ CoreTextShaper::shape(std::string_view text, const FontDescriptor& font, Color c
                 // the software renderer expects here. Flipping the rows
                 // afterward inverts glyphs on screen.
                 CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-                CGContextSetTextPosition(ctx, 0, descent);
+                CGContextSetTextPosition(ctx, 0, metrics.descent);
                 CTLineDraw(line, ctx);
                 CGContextRelease(ctx);
             }
@@ -367,13 +392,13 @@ Size CoreTextShaper::measure_wrapped(std::string_view text,
         return *cached;
     }
     @autoreleasepool {
-        CTFontRef ct_font = impl_->retain_font(font);
+        CTFontRef ct_font = impl_->retain_measurement_font(font);
         CFAttributedStringRef attr_str = create_attributed_string(text, ct_font, {0, 0, 0, 1});
 
         CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
 
         CFRange fit_range{};
-        CGSize constraints = CGSizeMake(static_cast<CGFloat>(max_width), CGFLOAT_MAX);
+        const CGSize constraints = CGSizeMake(max_width * impl_->scale_factor, CGFLOAT_MAX);
         CGSize frame_size = CTFramesetterSuggestFrameSizeWithConstraints(
             framesetter, CFRangeMake(0, 0), nullptr, constraints, &fit_range);
 
@@ -381,8 +406,7 @@ Size CoreTextShaper::measure_wrapped(std::string_view text,
         CFRelease(attr_str);
         CFRelease(ct_font);
 
-        const Size measured{static_cast<float>(std::ceil(frame_size.width)),
-                            static_cast<float>(std::ceil(frame_size.height))};
+        const Size measured = logical_size(frame_size, impl_->scale_factor);
         impl_->insert_measure(key, measured);
         return measured;
     }

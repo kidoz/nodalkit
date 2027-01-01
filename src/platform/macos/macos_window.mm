@@ -1806,9 +1806,17 @@ static std::optional<double> accessibility_number(const std::string& text) {
         return;
     }
     nk::WindowEvent we{};
-    we.type = nk::WindowEvent::Type::Expose;
+    NSNumber* previous = notification.userInfo[NSBackingPropertyOldScaleFactorKey];
+    we.scale_factor = _surface->scale_factor();
+    we.type = previous != nil && previous.floatValue != we.scale_factor
+                  ? nk::WindowEvent::Type::ScaleFactorChanged
+                  : nk::WindowEvent::Type::Expose;
+    // A scale-change handler can destroy the window and detach this delegate.
+    [[self retain] autorelease];
     _surface->owner().dispatch_window_event(we);
-    _surface->sync_native_state(true);
+    if (_surface) {
+        _surface->sync_native_state(true);
+    }
 }
 
 @end

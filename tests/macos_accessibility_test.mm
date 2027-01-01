@@ -5,6 +5,7 @@
 
 #include "../examples/showcase/showcase_app.h"
 #include "../src/platform/macos/macos_backend.h"
+#include "../src/style/text_scale.h"
 
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -23,6 +24,7 @@
 #include <nk/platform/platform_backend.h>
 #include <nk/platform/window.h>
 #include <nk/platform/window_inspector.h>
+#include <nk/text/text_shaper.h>
 #include <nk/widgets/box.h>
 #include <nk/widgets/button.h>
 #include <nk/widgets/check_box.h>
@@ -31,6 +33,7 @@
 #include <nk/widgets/list_view.h>
 #include <nk/widgets/spin_button.h>
 #include <nk/widgets/tab_bar.h>
+#include <nk/widgets/text_area.h>
 #include <nk/widgets/text_field.h>
 #import <objc/runtime.h>
 #include <string>
@@ -146,6 +149,80 @@ private:
 };
 
 } // namespace
+
+TEST_CASE("macOS backing scale changes remeasure text without resizing the window",
+          "[macos][layout][scale]") {
+    @autoreleasepool {
+        nk::Application app(0, nullptr);
+        nk::Window window({.title = "Backing scale", .width = 400, .height = 160});
+        auto label = nk::Label::create("Revisit stable text after many unique measurements.");
+        label->set_wrapping(true);
+        auto editor = nk::TextArea::create();
+        editor->set_text(std::string(label->text()));
+        auto column = Column::create();
+        column->append(label);
+        column->append(editor);
+        window.set_child(column);
+        window.present();
+        REQUIRE(window.native_surface() != nullptr);
+        auto* native = (__bridge NSWindow*)window.native_surface()->native_handle();
+        const auto initial = window.scale_factor();
+        const auto check_metrics = [&](float scale) {
+            auto reference = nk::TextShaper::create();
+            reference->set_scale_factor(scale);
+            const auto font = nk::detail::scaled_font({.family = {}, .size = 13.5F});
+            CHECK(label->measure(nk::Constraints::unbounded()).natural_width ==
+                  reference->measure(label->text(), font).width);
+            CHECK(label->height_for_width(100.0F) ==
+                  reference->measure_wrapped(label->text(), font, 100.0F).height);
+        };
+        check_metrics(initial);
+        settle(app);
+
+        const SEL selector = @selector(backingScaleFactor);
+        Method method = class_getInstanceMethod([NSWindow class], selector);
+        REQUIRE(method != nullptr);
+        using GetScale = CGFloat (*)(id, SEL);
+        auto original = reinterpret_cast<GetScale>(method_getImplementation(method));
+        CGFloat backing = initial;
+        const auto* current_scale = &backing;
+        const ScopedMethodOverride override_scale(
+            method, imp_implementationWithBlock(^CGFloat(NSWindow* w) {
+              return w == native ? *current_scale : original(w, selector);
+            }));
+        int changes = 0;
+        const auto connection = window.on_scale_factor_changed().connect([&](float scale) {
+            ++changes;
+            CHECK(scale == window.scale_factor());
+            check_metrics(scale);
+        });
+        const auto notify = [&](float scale) {
+            NSNumber* previous = @(window.scale_factor());
+            backing = scale;
+            [native.delegate
+                windowDidChangeBackingProperties:
+                    [NSNotification
+                        notificationWithName:NSWindowDidChangeBackingPropertiesNotification
+                                      object:native
+                                    userInfo:@{NSBackingPropertyOldScaleFactorKey : previous}]];
+            settle(app);
+        };
+        for (const float scale : {initial == 1.0F ? 2.0F : 1.0F, initial}) {
+            const auto before = window.inspector().last_frame_diagnostics().frame_id;
+            notify(scale);
+            const auto& frame = window.inspector().last_frame_diagnostics();
+            CHECK(frame.frame_id > before);
+            CHECK(frame.had_layout);
+            CHECK(nk::has_frame_request_reason(frame, nk::FrameRequestReason::ScaleFactorChanged));
+            check_metrics(scale);
+            const auto caret = editor->text_input_caret_rect();
+            CHECK(caret.x >= editor->allocation().x);
+            CHECK(caret.right() <= editor->allocation().right());
+        }
+        notify(initial);
+        CHECK(changes == 2);
+    }
+}
 
 TEST_CASE("macOS frame dispatch wakes Cocoa only for separately posted work", "[macos][runtime]") {
     if (@available(macOS 14.0, *)) {

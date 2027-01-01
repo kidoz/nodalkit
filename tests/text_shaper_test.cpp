@@ -239,7 +239,7 @@ TEST_CASE("CoreText metric caches remain correct after eviction and scale change
     const nk::FontDescriptor font{.family = "Helvetica", .size = 15.0F};
     const std::string text = "Revisit stable text after many unique measurements.";
     const auto original = shaper->measure(text, font);
-    const auto wrapped = shaper->measure_wrapped(text, font, 100.0F);
+    (void)shaper->measure_wrapped(text, font, 100.0F);
     for (int row = 0; row < 3000; ++row) {
         (void)shaper->measure("Unique row " + std::to_string(row), font);
     }
@@ -250,9 +250,13 @@ TEST_CASE("CoreText metric caches remain correct after eviction and scale change
         (void)shaper->measure("Font eviction",
                               {.family = "Menlo", .size = static_cast<float>(size)});
     }
-    const auto check = [&] {
-        REQUIRE(shaper->measure(text, font).width == original.width);
-        REQUIRE(shaper->measure(text, font).height == original.height);
+    const auto check = [&](float scale = 1.0F) {
+        auto fresh = nk::TextShaper::create();
+        fresh->set_scale_factor(scale);
+        const auto expected = fresh->measure(text, font);
+        const auto wrapped = fresh->measure_wrapped(text, font, 100.0F);
+        REQUIRE(shaper->measure(text, font).width == expected.width);
+        REQUIRE(shaper->measure(text, font).height == expected.height);
         const auto actual_wrapped = shaper->measure_wrapped(text, font, 100.0F);
         REQUIRE(actual_wrapped.width == wrapped.width);
         REQUIRE(actual_wrapped.height == wrapped.height);
@@ -260,7 +264,7 @@ TEST_CASE("CoreText metric caches remain correct after eviction and scale change
     check();
     for (const auto scale : {2.0F, 2.0F, 1.0F}) {
         shaper->set_scale_factor(scale);
-        check();
+        check(scale);
     }
     shaper->set_system_default_family("Helvetica");
     check();
@@ -275,6 +279,39 @@ TEST_CASE("CoreText metric caches remain correct after eviction and scale change
     const auto uncached = nk::TextShaper::create()->measure(large_text, font);
     REQUIRE(shaper->measure(large_text, font).width == uncached.width);
     REQUIRE(shaper->measure(large_text, font).height == uncached.height);
+}
+
+TEST_CASE("CoreText layout and hit testing follow the renderer's pixel font",
+          "[text][macos][scale]") {
+    auto shaper = nk::TextShaper::create();
+    const nk::FontDescriptor font{.family = {}, .size = 13.5F};
+    constexpr std::string_view text = "/Users/example/Projects/local/document";
+    constexpr std::string_view paragraph = "Revisit stable text after many unique measurements.";
+    for (const float scale : {1.0F, 2.0F, 1.5F, 1.0F}) {
+        CAPTURE(scale);
+        shaper->set_scale_factor(scale);
+        auto pixels = font;
+        pixels.size *= scale;
+        for (const auto& face : {font, nk::FontDescriptor{.family = "Helvetica", .size = 15.0F}}) {
+            CAPTURE(face.family);
+            auto pixel_face = face;
+            pixel_face.size *= scale;
+            const auto run = shaper->shape(text, pixel_face, {0, 0, 0, 1});
+            const float end = static_cast<float>(run.bitmap_width()) / scale;
+            const auto measured = shaper->measure(text, face);
+            REQUIRE(measured.width == end);
+            REQUIRE(measured.height == static_cast<float>(run.bitmap_height()) / scale);
+            REQUIRE(shaper->hit_test(text, face, end) == text.size());
+        }
+        for (const float width : {100.0F, 150.25F, 310.0F}) {
+            CAPTURE(width);
+            const auto bitmap =
+                shaper->shape_wrapped(paragraph, pixels, {0, 0, 0, 1}, width * scale);
+            const auto measured = shaper->measure_wrapped(paragraph, font, width);
+            REQUIRE(measured.width == static_cast<float>(bitmap.bitmap_width()) / scale);
+            REQUIRE(measured.height == static_cast<float>(bitmap.bitmap_height()) / scale);
+        }
+    }
 }
 #endif
 

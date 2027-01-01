@@ -12,6 +12,7 @@
 #include <nk/platform/application.h>
 #include <nk/platform/events.h>
 #include <nk/platform/key_codes.h>
+#include <nk/platform/window.h>
 #include <nk/render/snapshot_context.h>
 #include <nk/text/font.h>
 #include <nk/widgets/code_editor.h>
@@ -116,6 +117,7 @@ struct TextArea::Impl {
     bool metrics_dirty = true;
     const Window* metrics_window = nullptr;
     float metrics_text_scale = 1.0F;
+    float metrics_device_scale = 1.0F;
     std::optional<std::string> metrics_system_font;
 
     void refresh_content_metrics(const TextArea& owner);
@@ -128,8 +130,10 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
                                  ? app->system_preferences().system_font_name
                                  : std::optional<std::string>{};
     const float scale = detail::text_scale();
+    const float device_scale = window != nullptr ? window->scale_factor() : 1.0F;
     const bool same_metrics = metrics_valid && metrics_window == window &&
-                              metrics_text_scale == scale && metrics_system_font == system_font;
+                              metrics_text_scale == scale && metrics_device_scale == device_scale &&
+                              metrics_system_font == system_font;
     const bool reuse_widths =
         same_metrics && folds.empty() && !had_folds && edit.formats.empty() && !had_formats;
     if (!metrics_dirty && same_metrics) {
@@ -208,6 +212,7 @@ void TextArea::Impl::refresh_content_metrics(const TextArea& owner) {
     }
     metrics_window = window;
     metrics_text_scale = scale;
+    metrics_device_scale = device_scale;
     metrics_system_font = system_font;
     had_folds = !folds.empty();
     had_formats = !edit.formats.empty();
