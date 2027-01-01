@@ -2871,7 +2871,11 @@ int Win32Backend::run_event_loop(EventLoop& loop) {
 
         loop.poll();
         if (loop.is_running()) {
-            MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            MsgWaitForMultipleObjectsEx(0,
+                                        nullptr,
+                                        static_cast<DWORD>(run.wait_timeout().count()),
+                                        QS_ALLINPUT,
+                                        MWMO_INPUTAVAILABLE);
         }
     }
 

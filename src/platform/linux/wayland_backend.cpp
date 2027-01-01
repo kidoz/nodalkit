@@ -1469,7 +1469,7 @@ int WaylandBackend::run_event_loop(EventLoop& loop) {
 
         // Keep housekeeping responsive without rounding near timer deadlines
         // to another full 8ms wait. Posted frame work must not wait either.
-        const auto timeout = loop.poll_timeout(std::chrono::milliseconds(8));
+        const auto timeout = run.wait_timeout();
         const int ret = poll(fds, 2, static_cast<int>(timeout.count()));
 
         if (ret > 0 && (fds[0].revents & POLLIN)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <nk/runtime/event_loop.h>
@@ -32,6 +33,13 @@ public:
                      NativeLoop* native = nullptr,
                      std::function<void()> wake = {});
     ~LoopRun();
+
+    // Both polling backends need a bounded native housekeeping interval.
+    // Posted work and earlier timer deadlines take priority.
+    [[nodiscard]] std::chrono::milliseconds wait_timeout() const {
+        return loop_.is_running() ? loop_.poll_timeout(std::chrono::milliseconds(8))
+                                  : std::chrono::milliseconds::zero();
+    }
 
     LoopRun(const LoopRun&) = delete;
     LoopRun& operator=(const LoopRun&) = delete;

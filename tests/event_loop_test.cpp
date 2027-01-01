@@ -1,6 +1,8 @@
 /// @file event_loop_test.cpp
 /// @brief Tests for EventLoop timers, posted tasks, and reentrancy safety.
 
+#include "../src/runtime/loop_run.h"
+
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <future>
@@ -24,6 +26,33 @@ TEST_CASE("The standalone pump resets its state after a failed task", "[event_lo
     });
     CHECK(loop.run() == 5);
     CHECK_FALSE(loop.is_running());
+}
+
+TEST_CASE("Native pump deadlines follow work and worker shutdown across runs", "[event_loop]") {
+    nk::EventLoop loop;
+    nk::detail::NativeLoop binding;
+    for (int code : {4, 17}) {
+        {
+            nk::detail::LoopRun run(loop, &binding);
+            REQUIRE(binding.get() == &loop);
+            CHECK(run.wait_timeout() == 8ms);
+            loop.post([] {});
+            CHECK(run.wait_timeout() == 0ms);
+            CHECK(loop.poll());
+            const auto deadline = loop.set_timeout(2ms, [] {});
+            CHECK(run.wait_timeout() <= 2ms);
+            loop.cancel(deadline);
+            CHECK(run.wait_timeout() == 8ms);
+            std::thread worker([&] { binding.request_quit(code); });
+            worker.join();
+            CHECK_FALSE(loop.is_running());
+            CHECK(run.wait_timeout() == 0ms);
+            CHECK_THROWS_AS(loop.run(), std::logic_error);
+        }
+        CHECK(binding.get() == nullptr);
+        binding.request_quit(99);
+        CHECK(loop.exit_code() == code);
+    }
 }
 
 TEST_CASE("One-shot timers fire once per schedule", "[event_loop]") {
