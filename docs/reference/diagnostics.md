@@ -125,6 +125,15 @@ totals for text/list/animation are respectively 43/21/9 text uploads,
 To reproduce a Metal comparison, use `--backend=metal` and the corresponding
 `stable_metal_*` fixture pair in the command above.
 
+The Metal localized redraw test uses `--capture-startup`. It saves the first
+window's cold frame in `<artifact-path>.startup.json`, then creates a fresh
+window for the four measured frames. Both trace and frame maxima retain the
+3 ms tolerance after host normalization. Startup timing is recorded separately.
+Run `python3 tools/benchmark_redraw.py buildDir --backend metal --samples 30
+--output redraw.json` to collect both sets of timings. The command fails if
+any sample fails. Omit `--capture-startup` when invoking the harness directly
+to measure a cold process in the comparison itself.
+
 `metal_renderer` also reads actual GPU scene textures for representative text,
 list, and image content at 1x and 2x scale. It compares RGBA output against the
 software renderer within two channel levels and checks that a repeated full

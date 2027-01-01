@@ -35,7 +35,10 @@ def main():
     cmd = next((t["cmd"] for t in tests if t["name"] == name), None)
     if not cmd:
         parser.error(f"{name} is unavailable in this build")
-    baseline = next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("--baseline-artifact="))
+    baseline = next((arg.split("=", 1)[1] for arg in cmd
+                     if arg.startswith("--baseline-artifact=")), None)
+    if not baseline:
+        parser.error("Use a build with enabled baseline comparisons")
     reference = busy(read_frames(Path(baseline)))
     report = {"backend": args.backend, "baseline": Path(baseline).name, "samples": []}
     peaks = []
@@ -49,7 +52,11 @@ def main():
             sample = {"exit_code": result.returncode}
             report["samples"].append(sample)
             frames = read_frames(artifact) if artifact.exists() else []
-            if result.returncode or not frames:
+            startup = Path(str(artifact) + ".startup.json")
+            if startup.exists():
+                sample["startup"] = read_frames(startup)
+            if result.returncode or not frames or (
+                    "--capture-startup" in cmd and not sample.get("startup")):
                 failures += 1
                 sample["diagnostics"] = result.stdout + result.stderr
             if frames:

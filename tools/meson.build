@@ -383,6 +383,7 @@ if host_machine.system() == 'darwin'
             trace_capture_harness_metal_localized_redraw_artifact,
             trace_capture_harness_metal_localized_redraw_trace,
             '--backend=metal',
+            '--capture-startup',
         ] + (sanitizers_enabled ? [] : [
             '--baseline-artifact=' + stable_metal_localized_redraw_artifact,
             '--baseline-trace=' + stable_metal_localized_redraw_trace,

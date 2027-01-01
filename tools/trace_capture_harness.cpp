@@ -83,6 +83,7 @@ struct BaselinePaths {
 
 struct HarnessOptions {
     std::string backend = "software";
+    bool capture_startup = false;
     std::optional<BaselinePaths> baselines;
     nk::tools::BaselinePolicy baseline_policy = nk::tools::BaselinePolicy::Timed;
 };
@@ -152,7 +153,7 @@ int usage(const char* argv0) {
         << " <mixed|text-heavy|list-heavy|animation-heavy|localized-redraw> <artifact-out.json>"
         << " <trace-out.json> [--backend=<software|d3d11|d3d12|metal|vulkan>] "
            "[--baseline-artifact=<path>]"
-        << " [--baseline-trace=<path>] [--baseline-policy=<timed|counters>]\n";
+        << " [--baseline-trace=<path>] [--baseline-policy=<timed|counters>] [--capture-startup]\n";
     return 2;
 }
 
@@ -697,6 +698,10 @@ int main(int argc, char** argv) {
     HarnessOptions options;
     for (int index = 4; index < argc; ++index) {
         const std::string_view arg = argv[index];
+        if (arg == "--capture-startup") {
+            options.capture_startup = true;
+            continue;
+        }
         if (arg.starts_with("--backend=")) {
             options.backend = std::string(arg.substr(std::string_view("--backend=").size()));
             continue;
@@ -750,12 +755,34 @@ int main(int argc, char** argv) {
     });
     app.set_system_preferences_observation_enabled(false);
 
-    nk::Window window({
+    const nk::WindowConfig config{
         .title = "Trace Capture Harness",
         .width = 760,
         .height = 560,
-    });
+    };
 
+    // Cold font and driver initialization can dominate the first layout and
+    // presentation. Keep that sample, then use a fresh scene and renderer so
+    // all measured frames and their counters still go through the usual gates.
+    if (options.capture_startup) {
+        nk::Window startup(config);
+        const auto initial = build_scene(*scenario);
+        startup.set_child(initial.root);
+        startup.present();
+        if (!app.event_loop().poll() || startup.inspector().debug_frame_history().empty() ||
+            nk::renderer_backend_name(startup.renderer_backend()) != options.backend) {
+            std::cerr << "startup did not render with the requested backend\n";
+            return 1;
+        }
+        const auto saved = startup.inspector().save_frame_diagnostics_artifact_json_file(
+            artifact_path.string() + ".startup.json");
+        if (!saved) {
+            std::cerr << saved.error() << "\n";
+            return 1;
+        }
+    }
+
+    nk::Window window(config);
     auto scene = build_scene(*scenario);
     window.set_child(scene.root);
     window.present();
