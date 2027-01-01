@@ -187,6 +187,60 @@ TEST_CASE("Editing resolves sorted source rows and keeps invalid drafts open") {
     CHECK(model->at(0) == "B");
 }
 
+TEST_CASE("Cell drafts follow the source row through unrelated changes and reordering") {
+    struct Model final : StringListModel {
+        using StringListModel::StringListModel;
+
+        void reset() { notify_model_reset(); }
+    };
+
+    Window host;
+    auto model = std::make_shared<Model>(std::vector<std::string>{"B", "A"});
+    auto table = DataTable::create();
+    auto selection = std::make_shared<SelectionModel>();
+    table->set_model(model);
+    table->set_selection_model(selection);
+    table->set_columns(
+        {{.id = "name",
+          .title = "Name",
+          .commit = [](AbstractListModel& source, std::size_t row, std::string_view text) {
+              static_cast<Model&>(source).set_item(row, std::string(text));
+              return "";
+          }}});
+    host.set_child(table);
+    table->allocate({0, 0, 260, 200});
+    REQUIRE(table->begin_edit(0, 0));
+    host.dispatch_text_input_event({.type = TextInputEvent::Type::Commit, .text = "draft"});
+    REQUIRE(table->children().size() == 1);
+    const auto editor = table->children().front();
+    const auto initial_y = editor->allocation().y;
+    model->set_item(1, "AA");
+    REQUIRE(table->is_editing());
+    table->sort_by_column(0, DataTableSortDirection::Ascending);
+    REQUIRE(table->is_editing());
+    CHECK(editor->allocation().y > initial_y);
+    model->set_item(1, "Z");
+    REQUIRE(table->is_editing());
+    CHECK(editor->allocation().y == initial_y);
+    model->insert(0, "Other");
+    REQUIRE(table->is_editing());
+    CHECK(selection->current_row() == 1);
+    model->insert(0, "Before");
+    model->remove(0);
+    REQUIRE(host.current_text_input_state());
+    CHECK(host.current_text_input_state()->text == "draft");
+    REQUIRE(table->commit_edit());
+    CHECK(model->at(0) == "Other");
+    CHECK(model->at(1) == "draft");
+    REQUIRE(table->begin_edit(1, 0));
+    model->set_item(1, "external change");
+    CHECK_FALSE(table->is_editing());
+    REQUIRE(table->begin_edit(1, 0));
+    model->reset();
+    CHECK_FALSE(table->is_editing());
+    CHECK(selection->selected_rows().empty());
+}
+
 TEST_CASE("Property editors preserve types and report actual changes once") {
     auto grid = PropertyGrid::create();
     int changes = 0;

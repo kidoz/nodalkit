@@ -272,7 +272,9 @@ struct DataTable::Impl {
     std::optional<std::size_t> sort_column;
     DataTableSortDirection sort_direction = DataTableSortDirection::None;
     Signal<std::size_t> row_activated;
-    ScopedConnection model_reset;
+    ScopedConnection model_reset, display_changed;
+    detail::RowObserver source_rows;
+    ScopedConnection source_changed;
     ScopedConnection selection_changed;
     ScopedConnection current_changed;
 };
@@ -495,7 +497,6 @@ void DataTable::set_model(std::shared_ptr<AbstractListModel> model) {
     impl_->pending_reveal.reset();
     impl_->model = std::move(model);
     impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
-    impl_->display_model->set_source_model(impl_->model);
     reconnect_model();
     clamp_scroll_offset(
         impl_->scroll_offset,
@@ -1052,14 +1053,40 @@ void DataTable::snapshot(SnapshotContext& ctx) const {
 
 void DataTable::reconnect_model() {
     impl_->model_reset.disconnect();
+    impl_->display_changed.disconnect();
+    impl_->source_rows = {};
+    impl_->source_changed.disconnect();
+
+    // Track source identity before the sort adapter publishes its new mapping.
+    // A display reset alone says nothing about whether the draft is still valid.
+    if (impl_->model) {
+        impl_->source_rows.connect(*impl_->model, [this](detail::RowChange change) {
+            if (impl_->pending_reveal) {
+                const auto row = change(*impl_->pending_reveal);
+                impl_->pending_reveal = row == detail::NoRow ? std::nullopt : std::optional{row};
+            }
+            if (impl_->editing) {
+                const auto row = change(*impl_->editing);
+                if (row == detail::NoRow) {
+                    cancel_edit();
+                } else {
+                    impl_->editing = row;
+                }
+            }
+        });
+        impl_->source_changed = ScopedConnection(
+            impl_->model->on_data_changed().connect([this](std::size_t first, std::size_t last) {
+                if (!impl_->committing && impl_->editing && *impl_->editing >= first &&
+                    *impl_->editing <= last) {
+                    cancel_edit();
+                }
+            }));
+    }
+    impl_->display_model->set_source_model(impl_->model);
     impl_->display_row_count = impl_->display_model->row_count();
 
     auto refresh = [this] {
-        // Any external reset may replace or renumber source rows.
-        impl_->pending_reveal.reset();
-        if (!impl_->committing) {
-            cancel_edit();
-        }
+        place_editor();
         clamp_scroll_offset(
             impl_->scroll_offset,
             impl_->display_model.get(),
@@ -1073,6 +1100,8 @@ void DataTable::reconnect_model() {
         }
         queue_redraw();
     };
+    impl_->display_changed = ScopedConnection(impl_->display_model->on_data_changed().connect(
+        [refresh](std::size_t, std::size_t) { refresh(); }));
     impl_->model_reset =
         ScopedConnection(impl_->display_model->on_model_reset().connect(std::move(refresh)));
 }

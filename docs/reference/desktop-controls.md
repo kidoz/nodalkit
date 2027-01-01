@@ -41,8 +41,10 @@ outlive the callback.
 
 Double-click a cell or use Ctrl+Left and Ctrl+Right to choose a column and F2
 to edit. Enter commits. Tab and Shift+Tab commit and move between editable cells
-in display order. Escape and loss of focus discard the draft. An external model
-reset cancels the editor so it cannot write to a different source row.
+in display order. A draft follows its source row through sorting, changes to
+other rows, and insertions or removals before it. Escape, loss of focus, an
+external update to the edited row, removal of that row, or a full model reset
+cancels the draft.
 
 ### Shared row selection
 
