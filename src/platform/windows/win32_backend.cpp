@@ -1,5 +1,6 @@
 #include "win32_backend.h"
 
+#include "../../runtime/loop_run.h"
 #include "uia_provider.h"
 #include "win32_spell_checker.h"
 
@@ -2728,9 +2729,7 @@ std::wstring detail::win32_wide_from_utf8(std::string_view text) {
 struct Win32Backend::Impl {
     HINSTANCE instance = GetModuleHandleW(nullptr);
     std::atomic<DWORD> event_loop_thread_id{0};
-    EventLoop* current_loop = nullptr;
-    std::atomic<int> exit_code{0};
-    std::atomic<bool> quit_requested{false};
+    detail::NativeLoop native_loop;
     bool window_class_registered = false;
     bool preferences_window_class_registered = false;
     bool ole_initialized = false;
@@ -2843,18 +2842,14 @@ std::unique_ptr<NativeSurface> Win32Backend::create_surface(const WindowConfig& 
 }
 
 int Win32Backend::run_event_loop(EventLoop& loop) {
-    impl_->current_loop = &loop;
+    detail::LoopRun run(loop, &impl_->native_loop, [this] { wake_event_loop(); });
     impl_->event_loop_thread_id = GetCurrentThreadId();
-    loop.set_wake_handler([this] { wake_event_loop(); });
-    impl_->quit_requested = false;
-    impl_->exit_code = 0;
 
     MSG message{};
-    while (!impl_->quit_requested) {
+    while (loop.is_running()) {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
-                impl_->quit_requested = true;
-                impl_->exit_code = static_cast<int>(message.wParam);
+                loop.quit(static_cast<int>(message.wParam));
                 break;
             }
             // Translate menu accelerators before normal dispatch: a translated
@@ -2869,18 +2864,18 @@ int Win32Backend::run_event_loop(EventLoop& loop) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (impl_->quit_requested) {
+        if (!loop.is_running()) {
             break;
         }
 
         loop.poll();
-        MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (loop.is_running()) {
+            MsgWaitForMultipleObjectsEx(0, nullptr, 8, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        }
     }
 
-    loop.set_wake_handler({});
-    impl_->current_loop = nullptr;
     impl_->event_loop_thread_id = 0;
-    return impl_->exit_code;
+    return loop.exit_code();
 }
 
 void Win32Backend::wake_event_loop() {
@@ -2890,9 +2885,7 @@ void Win32Backend::wake_event_loop() {
 }
 
 void Win32Backend::request_quit(int exit_code) {
-    impl_->exit_code = exit_code;
-    impl_->quit_requested = true;
-    wake_event_loop();
+    impl_->native_loop.request_quit(exit_code);
 }
 
 bool Win32Backend::supports_open_file_dialog() const {

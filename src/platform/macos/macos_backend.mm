@@ -3,6 +3,7 @@
 
 #include "macos_backend.h"
 
+#include "../../runtime/loop_run.h"
 #include "macos_spell_checker.h"
 #include "macos_window.h"
 
@@ -223,9 +224,7 @@ struct MacosBackend::Impl {
     NKAppDelegate* delegate = nil;
     CFRunLoopTimerRef poll_timer = nullptr;
     std::map<NativeSurface*, std::shared_ptr<NativeFrameClock>> frame_clocks;
-    EventLoop* current_loop = nullptr;
-    int exit_code = 0;
-    bool quit_requested = false;
+    detail::NativeLoop native_loop;
     SystemPreferencesObserver system_preferences_observer;
     id appearance_observer = nil;
     id accessibility_observer = nil;
@@ -507,14 +506,11 @@ std::unique_ptr<NativeSurface> MacosBackend::create_surface(const WindowConfig& 
 }
 
 int MacosBackend::run_event_loop(EventLoop& loop) {
-    impl_->current_loop = &loop;
-    loop.set_wake_handler([this, &loop] {
+    detail::LoopRun run(loop, &impl_->native_loop, [this, &loop] {
         if (!FrameSubmission::active_for(&loop)) {
             wake_event_loop();
         }
     });
-    impl_->quit_requested = false;
-    impl_->exit_code = 0;
 
     // Timers and posted tasks remain independent of display cadence. Stalled
     // display clocks also use this pump so a hidden window cannot starve work.
@@ -545,8 +541,9 @@ int MacosBackend::run_event_loop(EventLoop& loop) {
                     }
                 }
             }
-            if (impl->current_loop && !display_polling) {
-                impl->current_loop->poll();
+            auto* active_loop = impl->native_loop.get();
+            if (active_loop && !display_polling) {
+                active_loop->poll();
             }
             if (@available(macOS 14.0, *)) {
                 for (const auto& clock : stalled) {
@@ -558,7 +555,7 @@ int MacosBackend::run_event_loop(EventLoop& loop) {
                     }
                 }
             }
-            if (impl->quit_requested) {
+            if (active_loop && !active_loop->is_running()) {
                 CFRunLoopStop(CFRunLoopGetMain());
             }
         },
@@ -567,7 +564,7 @@ int MacosBackend::run_event_loop(EventLoop& loop) {
     CFRunLoopAddTimer(CFRunLoopGetMain(), impl_->poll_timer, kCFRunLoopCommonModes);
 
     // Enter the Cocoa run loop.
-    while (!impl_->quit_requested) {
+    while (loop.is_running()) {
         @autoreleasepool {
             NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                 untilDate:[NSDate distantFuture]
@@ -596,14 +593,12 @@ int MacosBackend::run_event_loop(EventLoop& loop) {
         impl_->poll_timer = nullptr;
     }
 
-    loop.set_wake_handler({});
-    impl_->current_loop = nullptr;
-    return impl_->exit_code;
+    return loop.exit_code();
 }
 
 bool MacosBackend::schedule_frame(NativeSurface& surface, std::function<void()> frame) {
     if (@available(macOS 14.0, *)) {
-        if (impl_->current_loop == nullptr) {
+        if (impl_->native_loop.get() == nullptr) {
             return false;
         }
         auto it = impl_->frame_clocks.find(&surface);
@@ -614,7 +609,7 @@ bool MacosBackend::schedule_frame(NativeSurface& surface, std::function<void()> 
             }
             auto clock = std::make_shared<NativeFrameClock>();
             clock->target = [[NKDisplayPollTarget alloc] init];
-            clock->target->loop = impl_->current_loop;
+            clock->target->loop = impl_->native_loop.get();
             clock->target->window = window;
             clock->target->interval = 1.0 / 120.0;
             clock->link = [[window displayLinkWithTarget:clock->target
@@ -668,9 +663,7 @@ void MacosBackend::wake_event_loop() {
 }
 
 void MacosBackend::request_quit(int exit_code) {
-    impl_->exit_code = exit_code;
-    impl_->quit_requested = true;
-    wake_event_loop();
+    impl_->native_loop.request_quit(exit_code);
 }
 
 SpellChecker* MacosBackend::spell_checker() {

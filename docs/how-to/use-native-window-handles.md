@@ -64,16 +64,21 @@ first `present()`.
 
 ## Bridge a native message loop
 
-NodalKit runs its own loop via `EventLoop::run()`. Do not run a second
-blocking native modal loop on the UI thread; it starves NodalKit's frame and
-input dispatch. Instead:
+Use `Application::run()` to drive native events and the toolkit's event loop
+together. Inside a callback, `app.event_loop().is_running()` reports whether
+the loop is running. Both `app.quit(code)` and `app.event_loop().quit(code)`
+stop it and return the code to the caller of `run()`.
+
+A second blocking native loop on the UI thread starves frame and input
+dispatch. Nested calls to `run()` on the same loop throw `std::logic_error`.
+Use these patterns to keep the application responsive.
 
 - Keep long or blocking work on a worker thread and post results back with
   `EventLoop::post()`. See
   [Launch and monitor external processes](launch-external-processes.md) for
   the full pattern.
 - For transient native UI (a legacy modal dialog), show it and pump only
-  while it is open, then return control to `EventLoop::run()`.
+  while it is open, then return control to `Application::run()`.
 
 ## Host or coordinate an external native window
 

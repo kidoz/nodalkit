@@ -5,11 +5,26 @@
 #include <chrono>
 #include <future>
 #include <nk/runtime/event_loop.h>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 using namespace std::chrono_literals;
+
+TEST_CASE("The standalone pump resets its state after a failed task", "[event_loop]") {
+    nk::EventLoop loop;
+    loop.post([] { throw std::runtime_error("task failed"); });
+    CHECK_THROWS_AS(loop.run(), std::runtime_error);
+    CHECK_FALSE(loop.is_running());
+    loop.post([&] {
+        CHECK(loop.is_running());
+        CHECK_THROWS_AS(loop.run(), std::logic_error);
+        loop.quit(5);
+    });
+    CHECK(loop.run() == 5);
+    CHECK_FALSE(loop.is_running());
+}
 
 TEST_CASE("One-shot timers fire once per schedule", "[event_loop]") {
     nk::EventLoop loop;

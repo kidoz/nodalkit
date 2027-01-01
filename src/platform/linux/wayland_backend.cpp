@@ -5,6 +5,7 @@
 
 #include "../../accessibility/accessibility_tree.h"
 #include "../../accessibility/atspi_tree_snapshot.h"
+#include "../../runtime/loop_run.h"
 #include "atspi_dbus.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
@@ -513,11 +514,7 @@ struct WaylandBackend::Impl {
     std::string primary_selection_text_cache;
 
     int wake_fd = -1;
-    EventLoop* current_loop = nullptr;
-    // request_quit()/wake_event_loop() may be invoked from a thread other than the one running
-    // the event loop, so these are atomic to avoid a data race on the loop's exit condition.
-    std::atomic<int> exit_code{0};
-    std::atomic<bool> quit_requested{false};
+    detail::NativeLoop native_loop;
 
     std::unordered_map<wl_surface*, WaylandSurface*> surfaces;
 
@@ -1439,12 +1436,13 @@ std::unique_ptr<NativeSurface> WaylandBackend::create_surface(const WindowConfig
 
 bool WaylandBackend::schedule_frame(NativeSurface& surface, std::function<void()> frame) {
     auto* wayland_surface = dynamic_cast<WaylandSurface*>(&surface);
-    return impl_->current_loop != nullptr && wayland_surface != nullptr &&
-           wayland_surface->schedule_frame(*impl_->current_loop, std::move(frame));
+    auto* loop = impl_->native_loop.get();
+    return loop != nullptr && wayland_surface != nullptr &&
+           wayland_surface->schedule_frame(*loop, std::move(frame));
 }
 
 void WaylandBackend::prepare_frame(NativeSurface& surface) {
-    if (impl_->current_loop != nullptr) {
+    if (impl_->native_loop.get() != nullptr) {
         if (auto* wayland_surface = dynamic_cast<WaylandSurface*>(&surface)) {
             wayland_surface->prepare_frame();
         }
@@ -1452,10 +1450,7 @@ void WaylandBackend::prepare_frame(NativeSurface& surface) {
 }
 
 int WaylandBackend::run_event_loop(EventLoop& loop) {
-    impl_->current_loop = &loop;
-    loop.set_wake_handler([this] { wake_event_loop(); });
-    impl_->quit_requested = false;
-    impl_->exit_code = 0;
+    detail::LoopRun run(loop, &impl_->native_loop, [this] { wake_event_loop(); });
 
     const int display_fd = wl_display_get_fd(impl_->display);
 
@@ -1465,7 +1460,7 @@ int WaylandBackend::run_event_loop(EventLoop& loop) {
     fds[1].fd = impl_->wake_fd;
     fds[1].events = POLLIN;
 
-    while (!impl_->quit_requested) {
+    while (loop.is_running()) {
         // Dispatch any events already decoded but not yet delivered.
         while (wl_display_prepare_read(impl_->display) != 0) {
             wl_display_dispatch_pending(impl_->display);
@@ -1502,9 +1497,7 @@ int WaylandBackend::run_event_loop(EventLoop& loop) {
         refresh_accessibility_if_due(*impl_, did_work);
     }
 
-    loop.set_wake_handler({});
-    impl_->current_loop = nullptr;
-    return impl_->exit_code;
+    return loop.exit_code();
 }
 
 void WaylandBackend::wake_event_loop() {
@@ -1517,9 +1510,7 @@ void WaylandBackend::wake_event_loop() {
 }
 
 void WaylandBackend::request_quit(int exit_code) {
-    impl_->exit_code = exit_code;
-    impl_->quit_requested = true;
-    wake_event_loop();
+    impl_->native_loop.request_quit(exit_code);
 }
 
 bool WaylandBackend::supports_open_file_dialog() const {

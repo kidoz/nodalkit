@@ -150,9 +150,6 @@ int Application::run() {
 
 void Application::quit(int exit_code) {
     impl_->event_loop.quit(exit_code);
-    if (impl_->backend) {
-        impl_->backend->request_quit(exit_code);
-    }
 }
 
 EventLoop& Application::event_loop() {

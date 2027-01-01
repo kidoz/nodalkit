@@ -1,3 +1,5 @@
+#include "loop_run.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -8,6 +10,7 @@
 #include <nk/debug/diagnostics.h>
 #include <nk/runtime/event_loop.h>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -57,6 +60,7 @@ struct EventLoop::Impl {
         std::string source_label;
     };
 
+    bool pumping = false; // Protected by task_queue->mutex through the final iteration.
     std::atomic<bool> running{false};
     std::atomic<int> exit_code{0};
     uint64_t next_handle_id = 1;
@@ -153,12 +157,42 @@ EventLoop* EventLoop::current() {
     return current_event_loop;
 }
 
-int EventLoop::run() {
-    {
-        std::lock_guard lock(impl_->task_queue->mutex);
-        impl_->exit_code = 0;
-        impl_->running = true;
+detail::LoopRun::LoopRun(EventLoop& loop, NativeLoop* native, std::function<void()> wake)
+    : loop_(loop), native_(native) {
+    std::unique_lock<std::mutex> binding;
+    if (native_) {
+        binding = std::unique_lock(native_->mutex_);
     }
+    auto& state = *loop_.impl_;
+    std::lock_guard lock(state.task_queue->mutex);
+    if (state.pumping || (native_ && native_->loop_)) {
+        throw std::logic_error("Event loop is already running");
+    }
+    if (native_) {
+        native_->loop_ = &loop_;
+        state.task_queue->wake_handler = std::move(wake);
+    }
+    state.exit_code = 0;
+    state.pumping = true;
+    state.running = true;
+}
+
+detail::LoopRun::~LoopRun() {
+    if (native_) {
+        std::lock_guard lock(native_->mutex_);
+        native_->loop_ = nullptr;
+    }
+    auto& state = *loop_.impl_;
+    std::lock_guard lock(state.task_queue->mutex);
+    if (native_) {
+        state.task_queue->wake_handler = {};
+    }
+    state.running = false;
+    state.pumping = false;
+}
+
+int EventLoop::run() {
+    detail::LoopRun run(*this);
 
     while (impl_->running) {
         poll();

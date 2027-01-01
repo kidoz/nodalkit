@@ -13,6 +13,10 @@
 
 namespace nk {
 
+namespace detail {
+class LoopRun;
+} // namespace detail
+
 /// Opaque handle for a scheduled timer or idle callback.
 struct CallbackHandle {
     uint64_t id = 0;
@@ -36,9 +40,11 @@ public:
     EventLoop& operator=(const EventLoop&) = delete;
 
     /// Run the loop until quit() is called. Returns the exit code.
+    /// Throws std::logic_error on a nested run. Use poll() for nested dispatch.
     int run();
 
-    /// Request the loop to stop. The current iteration finishes first.
+    /// Request the loop to stop, including when driven by Application::run().
+    /// Thread-safe. The current iteration finishes first.
     void quit(int exit_code = 0);
 
     /// Post a task to be executed on the next iteration of the loop.
@@ -85,7 +91,7 @@ public:
     /// return without calling back into this EventLoop.
     void set_wake_handler(std::function<void()> handler);
 
-    /// Whether the loop is currently running.
+    /// Whether run() or a native application loop is running and has not been asked to quit.
     [[nodiscard]] bool is_running() const;
 
     /// The exit code set by quit().
@@ -99,6 +105,7 @@ public:
     void clear_debug_trace_events();
 
 private:
+    friend class detail::LoopRun;
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

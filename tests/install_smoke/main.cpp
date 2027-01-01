@@ -487,6 +487,8 @@ int main() {
         nk::EventLoop loop;
         check(loop.poll_timeout(std::chrono::milliseconds(8)) == std::chrono::milliseconds(8),
               "Installed event loop exports native wait scheduling");
+        loop.post([&loop] { loop.quit(loop.is_running() ? 7 : 1); });
+        check(loop.run() == 7 && !loop.is_running(), "Consumer observes loop lifecycle");
     }
     check_foundation();
     check_layout();

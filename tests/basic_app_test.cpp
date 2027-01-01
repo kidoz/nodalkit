@@ -665,6 +665,27 @@ TEST_CASE("Application lifecycle can enter and exit the event loop", "[app]") {
     REQUIRE(code == 0);
 }
 
+TEST_CASE("Native and standalone pumps use the same event loop lifecycle", "[app][runtime]") {
+    nk::Application app(0, nullptr);
+    auto& loop = app.event_loop();
+    bool observed_running = false;
+    auto guard = loop.set_timeout(std::chrono::seconds(2), [&] { app.quit(99); });
+    loop.post([&] {
+        observed_running = loop.is_running();
+        loop.quit(42);
+    });
+    REQUIRE(app.run() == 42);
+    loop.cancel(guard);
+    CHECK(observed_running);
+    CHECK_FALSE(loop.is_running());
+    CHECK(loop.exit_code() == 42);
+
+    loop.post([&] { app.quit(7); });
+    CHECK(app.run() == 7);
+    CHECK(loop.exit_code() == 7);
+    CHECK_FALSE(loop.is_running());
+}
+
 TEST_CASE("Window and basic widgets support smoke-test interactions", "[app]") {
     nk::Window window({.title = "Test", .width = 320, .height = 240});
 
