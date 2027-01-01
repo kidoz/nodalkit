@@ -49,7 +49,9 @@ def main():
         # The consumer sees only the release headers and links the current library.
         consumer = build("consumer", old, baseline / "tests/install_smoke/main.cpp")
         subprocess.run([consumer], check=True)
-        print(f"Checked {len(headers)} headers, {len(layouts[0])} layouts and release consumer")
+        fields = sum(".fields " in line for line in layouts[0])
+        print(f"Checked {len(headers)} headers, {len(layouts[0]) - fields} layouts, "
+              f"{fields} field groups and release consumer")
 
 
 if __name__ == "__main__":
