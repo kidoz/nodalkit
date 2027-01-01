@@ -1,5 +1,5 @@
 project('NodalKit', 'cpp',
-        version : '0.9.1',
+        version : '0.10.0',
         meson_version : '>=1.11.0',
         default_options : ['warning_level=3', 'werror=true', 'cpp_std=c++20'])
 
@@ -18,7 +18,7 @@ nk_version_conf = configuration_data()
 nk_version_conf.set('NK_VERSION', meson.project_version())
 nk_version_conf.set('NK_VERSION_MAJOR', nk_version_parts[0])
 nk_version_conf.set('NK_VERSION_MINOR', nk_version_parts[1])
-nk_version_conf.set('NK_VERSION_PATCH', nk_version_parts.get(2, '0'))
+nk_version_conf.set('NK_VERSION_PATCH', nk_version_parts.get(2, '0').split('-')[0])
 nk_version_h = configure_file(
     input : 'include' / 'nk_version.h.in',
     output : 'nk_version.h',

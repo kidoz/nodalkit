@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.10.0] - Unreleased
+
+- List, grid and table views repaint changed visible rows. List factories
+  preserve unaffected children and their order when scrolling.
+- Native event loops check for shutdown before polling queued work. Win32
+  also considers posted work and timer deadlines when deciding how long to wait.
+- Breadcrumb and tab overflow menus disconnect when their owner goes away.
+  Signals reclaim disconnected listeners during connection churn even if
+  the signal never fires. Rebuild consumers to pick up the header change.
+- The API audit now forces link references. Compatibility checks exercise
+  the 0.9.1 consumer, public type sizes, alignment and selected field offsets.
+- Localized redraw reports include timing by phase on comparison failure.
+  The Metal tolerance remains 3 ms.
+
 ## [0.9.1] - 2027-01-01
 
 This patch release fixes event-loop shutdown, widget ownership, and editing in

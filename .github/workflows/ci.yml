@@ -169,6 +169,9 @@ jobs:
         env:
           PKG_CONFIG_PATH: ${{ github.workspace }}/.local/lib/pkgconfig
         run: python3 tests/abi_smoke/run.py build-abi-baseline
+      - name: Test relocated SDK archive
+        if: matrix.buildtype == 'release'
+        run: python3 packaging/sdk.py .local dist
       # Regenerate the Linux showcase page captures (every page, light and
       # dark) so visual regressions can be reviewed from CI artifacts.
       - name: Capture showcase page screenshots
@@ -321,6 +324,12 @@ jobs:
           grep -Eq -- '-limm32' "$pc" || { echo "nodalkit.pc missing imm32 (IME)"; cat "$pc"; exit 1; }
           grep -Eq -- '-luiautomationcore' "$pc" || { echo "nodalkit.pc missing uiautomationcore (UIA)"; cat "$pc"; exit 1; }
           cat "$pc"
+
+      - name: Test relocated Windows SDK archive
+        if: matrix.arch == 'x64' && matrix.buildtype == 'release'
+        run: |
+          choco install -y pkgconfiglite
+          python packaging/sdk.py .local dist
 
   sanitizers:
     runs-on: ubuntu-latest
