@@ -2,19 +2,90 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.10.0] - Unreleased
+## [0.10.0] - 2027-01-01
 
-- List, grid and table views repaint changed visible rows. List factories
-  preserve unaffected children and their order when scrolling.
-- Native event loops check for shutdown before polling queued work. Win32
-  also considers posted work and timer deadlines when deciding how long to wait.
-- Breadcrumb and tab overflow menus disconnect when their owner goes away.
-  Signals reclaim disconnected listeners during connection churn even if
-  the signal never fires. Rebuild consumers to pick up the header change.
-- The API audit now forces link references. Compatibility checks exercise
-  the 0.9.1 consumer, public type sizes, alignment and selected field offsets.
-- Localized redraw reports include timing by phase on comparison failure.
-  The Metal tolerance remains 3 ms.
+The tenth normal release of the NodalKit framework. 0.10.0 keeps the widget
+tree, layout system, theming, diagnostics, accessibility bridges, and platform
+integration of 0.9.1 and makes model-backed views update incrementally: list,
+grid, and table views repaint only the visible part of a changed range, and
+list factories preserve unaffected children and their order when scrolling.
+Native event loops check for shutdown before polling queued work, Win32 waits
+consider posted work and timer deadlines, and signals reclaim disconnected
+listeners during connection churn. The API audit forces link references, the
+SDK compatibility check compares headers, type layouts, field offsets, and the
+0.9.1 consumer against the installed library, redraw benchmarks record timing
+by phase and capture Metal startup separately, and the release workflow builds
+and verifies relocatable SDK archives.
+
+### Support Matrix for 0.10.0
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix. Vulkan-enabled builds link `vulkan-1` directly and require
+    `vulkan-1.dll` at application startup; configure with `-Dvulkan=disabled`
+    to omit the dependency.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan, Windows Vulkan, and macOS Metal remain
+    experimental and earlier in correctness confidence than the software
+    render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Changed
+*   **Visible Row Updates:** `ListView`, `GridView`, and `DataTable` repaint
+    only the visible part of a changed range, clipping a range that spans
+    offscreen rows to one damage strip and preserving a pending full redraw.
+    `ListView` factories replace only the delegates for changed rows and keep
+    unaffected children and their order while scrolling.
+*   **API and SDK Compatibility:** the public API audit forces linked symbol
+    references so Clang and GCC retain them. The installed SDK check verifies
+    all 146 release headers, compares size and alignment for 40 public types
+    and offsets in four field groups (`Rect`, `Color`, `TextInputRange`, and
+    `MouseEvent`), and builds and runs the 0.9.1 install-smoke consumer
+    against the current library.
+*   **Redraw Benchmark:** `tools/benchmark_redraw.py` repeats the configured
+    localized-redraw test and records frame timing by phase with median, p95,
+    and maximum normalized peak frame time. Failed comparisons report frame
+    timing by phase, and CI preserves Metal redraw diagnostics on failure.
+*   **Metal Startup Capture:** the Metal localized redraw test saves the cold
+    startup frame in `<artifact>.startup.json` and measures four frames in a
+    fresh window, keeping the 3 ms tolerance for both normalized maxima.
+*   **SDK Archives and Release Workflow:** `packaging/sdk.py` stages a
+    relocatable archive with `${pcfiledir}`-based pkg-config metadata, unpacks
+    it, and runs the install-smoke consumer before writing the archive and
+    SHA-256 checksum. CI tests the relocated archive on release builds, and
+    the release workflow verifies and attaches the Linux, macOS, and Windows
+    archives, accepts `-rc.N` tags as pre-releases, and supports dispatch
+    retries for an existing tag.
+*   **Documentation:** the diagnostics reference documents the Metal startup
+    capture and `tools/benchmark_redraw.py`.
+*   **Test Coverage:** lifetime tests cover a 100,000-row unsorted list with
+    sustained offscreen and visible updates and repeated window teardown with
+    pending frames. Event loop tests cover shutdown before queued work,
+    reentry, exceptions, and interval rearming; the API audit includes
+    `Signal<int>` members; and a timing test checks the 3 ms Metal limit
+    boundary.
+
+### Fixed
+*   **Native Event Loops:** native pumps check for shutdown before polling
+    queued work, so work posted after a quit request stays queued for the next
+    run. The Win32 wait considers posted work and earlier timer deadlines when
+    deciding how long to wait, and the Win32 pump clears its thread
+    registration when unwinding.
+*   **Signal Listener Retention:** `Signal::connect()` reclaims disconnected
+    slots during connection churn even when the signal never emits, releasing
+    captured state after unlocking. Rebuild consumers to pick up the
+    header-only `Signal` change.
+*   **Overflow Menus:** `Breadcrumb` and `TabBar` overflow menus keep their
+    activation connection scoped to the owner, so a menu that outlives the
+    control disconnects instead of retaining a destroyed owner.
 
 ## [0.9.1] - 2027-01-01
 
