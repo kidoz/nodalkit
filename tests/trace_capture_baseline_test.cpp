@@ -231,3 +231,26 @@ TEST_CASE("Counter baselines detect repeated work below per-frame maxima", "[too
         CHECK_FALSE(compare(reference, candidate, nk::tools::BaselinePolicy::Counters));
     }
 }
+
+TEST_CASE("Localized Metal timing keeps the three millisecond limit", "[tools][baseline]") {
+    const auto reference = reference_capture();
+    auto candidate = reference;
+    const auto passes = [&] {
+        return nk::tools::validate_capture_baseline("localized-redraw",
+                                                    nk::RendererBackend::Metal,
+                                                    reference.artifact,
+                                                    reference.trace,
+                                                    candidate.artifact,
+                                                    candidate.trace);
+    };
+    candidate.artifact.frames.front().total_ms += 3.0;
+    candidate.trace.events.front().duration_ms += 3.0;
+    REQUIRE(passes());
+    SECTION("frame diagnostics") {
+        candidate.artifact.frames.front().total_ms += 0.01;
+    }
+    SECTION("trace") {
+        candidate.trace.events.front().duration_ms += 0.01;
+    }
+    CHECK_FALSE(passes());
+}

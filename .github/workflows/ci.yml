@@ -126,6 +126,13 @@ jobs:
           echo "WAYLAND_DISPLAY=nodalkit-ci" >> "$GITHUB_ENV"
       - name: Test
         run: meson test -C build-${{ matrix.os }}-${{ matrix.buildtype }} --print-errorlogs
+      - name: Preserve Metal redraw diagnostics
+        if: failure() && runner.os == 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: metal-redraw-${{ matrix.buildtype }}
+          path: build-${{ matrix.os }}-${{ matrix.buildtype }}/trace_capture_harness_metal_localized_redraw_*.json
+          if-no-files-found: ignore
       - name: Validate Vulkan synchronization and recovery
         if: runner.os == 'Linux'
         run: python3 tools/run_vulkan_validation.py meson test -C build-${{ matrix.os }}-${{ matrix.buildtype }} -v vulkan_renderer vulkan_failure_submit vulkan_failure_reset-fence vulkan_failure_record
@@ -147,6 +154,21 @@ jobs:
         run: |
           meson setup build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} tests/install_smoke
           meson test -C build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} --print-errorlogs
+      - name: Check out the 0.9.1 SDK baseline
+        if: matrix.buildtype == 'release'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: fa6c989c063e66570791b4dde68976f948d91eba
+          path: build-abi-baseline
+          persist-credentials: false
+          sparse-checkout: |
+            include
+            tests/install_smoke
+      - name: Verify release consumer and public type layouts
+        if: matrix.buildtype == 'release'
+        env:
+          PKG_CONFIG_PATH: ${{ github.workspace }}/.local/lib/pkgconfig
+        run: python3 tests/abi_smoke/run.py build-abi-baseline
       # Regenerate the Linux showcase page captures (every page, light and
       # dark) so visual regressions can be reviewed from CI artifacts.
       - name: Capture showcase page screenshots

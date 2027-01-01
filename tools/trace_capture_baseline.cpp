@@ -366,6 +366,19 @@ bool validate_capture_baseline(std::string_view scenario_label,
                                thresholds.max_unlabeled_runtime_regression,
                                scenario_label);
 
+    if (timing_failed) {
+        std::cerr << "frame timing [" << scenario_label << "] slowdown=" << slowdown
+                  << " baseline_busy_ms=" << baseline_artifact_summary.busy_ms
+                  << " candidate_busy_ms=" << candidate_artifact_summary.busy_ms << "\n";
+        for (const auto& frame : candidate_artifact.frames) {
+            std::cerr << "frame=" << frame.frame_id << " queue_ms=" << frame.queue_delay_ms
+                      << " layout_ms=" << frame.layout_ms << " snapshot_ms=" << frame.snapshot_ms
+                      << " render_ms=" << frame.render_ms << " present_ms=" << frame.present_ms
+                      << " total_ms=" << frame.total_ms
+                      << " normalized_ms=" << frame.total_ms / slowdown << "\n";
+        }
+    }
+
     if (policy == BaselinePolicy::Counters) {
         std::cout << "advisory baseline timing [" << scenario_label
                   << "]: baseline max=" << baseline_artifact_summary.max_total_ms
