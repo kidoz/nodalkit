@@ -132,6 +132,7 @@ int main(int argc, char** argv) {
 
     auto region_combo = nk::ComboBox::create();
     region_combo->set_debug_name("region-combo");
+    region_combo->ensure_accessible().set_name("Region");
     region_combo->set_items({"NTSC", "PAL", "Dendy"});
     region_combo->set_selected_index(0);
     region_combo->ensure_accessible().set_relation(nk::AccessibleRelationKind::LabelledBy,

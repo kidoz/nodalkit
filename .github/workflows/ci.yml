@@ -160,7 +160,7 @@ jobs:
           path: ${{ runner.temp }}/showcase-pages/*.ppm
 
   windows-vulkan:
-    runs-on: windows-latest
+    runs-on: windows-2025
     env:
       CC: clang
       CXX: clang++
@@ -221,7 +221,7 @@ jobs:
       - run: python tools/run_vulkan_validation.py meson test -C build-vk-gpu -v --num-processes 1 'vulkan_*' renderer basic_app
 
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2025
     # Windows is a secondary supported target (see the README support policy):
     # x64 regressions block CI and releases. The i686 cross-build and the MSVC
     # lane stay advisory per docs/reference/windows-support-matrix.md.
@@ -260,8 +260,11 @@ jobs:
         run: meson setup build --cross-file ci/windows-i686-clang.ini --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
       - name: Configure (MSVC cl, advisory)
         if: matrix.arch == 'msvc'
+        # Git Bash puts its GNU link.exe ahead of the Visual Studio linker.
+        shell: pwsh
         run: meson setup build --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
       - name: Build
+        shell: pwsh
         run: meson compile -C build
       - name: Meson subproject smoke
         if: matrix.arch == 'x64' && matrix.buildtype == 'debug'
@@ -338,4 +341,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           echo "WAYLAND_DISPLAY=nodalkit-ci" >> "$GITHUB_ENV"
       - name: Test sanitizer target
+        # Keep the Vulkan driver mapped so LeakSanitizer can unwind driver frames.
+        env:
+          VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING: '1'
         run: meson test -C build-asan-ubsan --print-errorlogs

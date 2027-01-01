@@ -184,8 +184,9 @@ def main():
                 check(any(node.get_name() == "Command activated" for node in walk(app)),
                       "menu activation updates visible accessible status")
 
-    combo = first(walk(app), Atspi.Role.COMBO_BOX, "NTSC")
+    combo = first(walk(app), Atspi.Role.COMBO_BOX, "Region")
     if check(combo is not None, "the region dropdown is exposed"):
+        check(Atspi.Text.get_text(combo, 0, -1) == "NTSC", "the initial region value is readable")
         check(activate(combo), "the dropdown opens through AT-SPI")
         pump(0.5)
         options = [combo.get_child_at_index(index) for index in range(combo.get_child_count())]
@@ -195,7 +196,9 @@ def main():
         if check(pal is not None, "the PAL option is discoverable"):
             check(activate(pal), "a dropdown option activates through AT-SPI")
             pump(0.5)
-            check(combo.get_name() == "PAL", "the dropdown reflects its new selection")
+            check(combo.get_name() == "Region", "the dropdown keeps its accessible name")
+            check(Atspi.Text.get_text(combo, 0, -1) == "PAL",
+                  "the dropdown reflects its new selection")
             check(combo.get_child_count() == 0, "closed dropdown choices are no longer exposed")
 
     print(f"{len(failures)} failure(s)")
