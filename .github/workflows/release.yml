@@ -134,17 +134,18 @@ jobs:
           meson setup build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} --buildtype=${{ matrix.buildtype }} tests/install_smoke
           meson test -C build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} --print-errorlogs
 
-      - name: Check out the 0.9.1 SDK baseline
+      - name: Check out the 0.10.0 SDK baseline
         if: matrix.buildtype == 'release' && runner.os != 'Windows'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: fa6c989c063e66570791b4dde68976f948d91eba
+          ref: d41fd9866d5280b8be6419ee3cfbfb4935f692ca
           path: build-abi-baseline
           persist-credentials: false
           sparse-checkout: |
             include
             tests/install_smoke
-      - name: Verify release consumer and public type layouts
+            tests/public_api_audit
+      - name: Verify standalone headers, release symbols, layouts and consumer
         if: matrix.buildtype == 'release' && runner.os != 'Windows'
         env:
           PKG_CONFIG_PATH: ${{ github.workspace }}/.local/lib/pkgconfig

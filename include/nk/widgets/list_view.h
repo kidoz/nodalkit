@@ -27,10 +27,12 @@ public:
 
     /// Set the data model.
     void set_model(std::shared_ptr<AbstractListModel> model);
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] AbstractListModel* model() const;
 
     /// Set the selection model.
     void set_selection_model(std::shared_ptr<SelectionModel> model);
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] SelectionModel* selection_model() const;
 
     /// Set the factory that creates a widget for each visible row.

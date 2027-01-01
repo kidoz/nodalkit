@@ -5055,6 +5055,26 @@ TEST_CASE("SortListModel rebuilds when the source changes", "[app][model]") {
     REQUIRE(sorted.display_text(2) == "Gamma");
 }
 
+TEST_CASE("Current row is independent of selection", "[app][selection]") {
+    nk::SelectionModel selection;
+    CHECK_FALSE(selection.has_current_row());
+    CHECK(selection.current_row() == nk::SelectionModel::NoRow);
+    std::vector<std::size_t> changes;
+    auto connection =
+        selection.on_current_changed().connect([&](std::size_t row) { changes.push_back(row); });
+    selection.set_current_row(0);
+    selection.select(1);
+    selection.clear();
+    CHECK(selection.has_current_row());
+    CHECK(selection.current_row() == 0);
+    selection.select(1);
+    selection.set_current_row(nk::SelectionModel::NoRow);
+    selection.set_current_row(nk::SelectionModel::NoRow);
+    CHECK_FALSE(selection.has_current_row());
+    CHECK(selection.is_selected(1));
+    CHECK(changes == std::vector<std::size_t>{0, nk::SelectionModel::NoRow});
+}
+
 TEST_CASE("DataTable sorts by header click and selects source rows", "[app][table]") {
     auto source =
         std::make_shared<nk::StringListModel>(std::vector<std::string>{"Gamma", "Alpha", "Beta"});

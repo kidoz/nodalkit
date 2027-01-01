@@ -16,7 +16,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def stage(prefix, dest):
+def stage(prefix, dest, version):
     shutil.copytree(prefix / "include", dest / "include")
     shutil.copyfile(ROOT / "LICENSE", dest / "LICENSE")
     lib = dest / "lib"
@@ -28,13 +28,39 @@ def stage(prefix, dest):
         raise SystemExit("Expected one pkg-config prefix")
     (dest / metadata).write_text(text, encoding="utf-8")
 
-    name = {"darwin": "libNodalKit.dylib", "linux": "libNodalKit.so", "win32": "libNodalKit.a"}[sys.platform]
-    library = lib / name
-    shutil.copy2(prefix / "lib" / name, library)
+    if sys.platform == "win32":
+        shutil.copy2(prefix / "lib/libNodalKit.a", lib)
+        return
+
+    major, minor, _ = version.split("-", 1)[0].split(".")
+    abi = f"{major}.{minor}" if major == "0" else major
     if sys.platform == "darwin":
-        subprocess.run(["install_name_tool", "-id", f"@rpath/{name}", library], check=True)
+        linker, runtime = "libNodalKit.dylib", f"libNodalKit.{abi}.dylib"
+    else:
+        linker, runtime = "libNodalKit.so", f"libNodalKit.so.{abi}"
+    source = prefix / "lib" / runtime
+    if not source.samefile(prefix / "lib" / linker):
+        raise SystemExit("SDK linker and runtime libraries disagree")
+
+    library = lib / runtime
+    shutil.copy2(source, library)
+    if sys.platform == "darwin":
+        metadata = subprocess.check_output(["otool", "-L", library], text=True).splitlines()[1]
+        compatibility = abi + (".0" if "." in abi else ".0.0")
+        current = version.split("-", 1)[0]
+        if f"/{runtime} (compatibility version {compatibility}, current version {current})" not in metadata:
+            raise SystemExit(f"Unexpected library versions: {metadata}")
+        subprocess.run(["install_name_tool", "-id", f"@rpath/{runtime}", library], check=True)
         subprocess.run(["codesign", "--force", "--sign", "-", library], check=True)
         subprocess.run(["codesign", "--verify", library], check=True)
+    else:
+        dynamic = subprocess.check_output(["readelf", "-d", library], text=True)
+        if not any("(SONAME)" in line and f"[{runtime}]" in line for line in dynamic.splitlines()):
+            raise SystemExit(f"Expected SONAME {runtime}")
+
+    # Common ZIP extractors do not preserve symlinks. Supply both the file
+    # used by -lNodalKit and the name recorded by the runtime loader.
+    shutil.copy2(library, lib / linker)
 
 
 def check_consumer(prefix, build, version):
@@ -68,7 +94,7 @@ def main():
     filename = f"nodalkit-{version}-{system}-{arch}.zip"
     with tempfile.TemporaryDirectory(prefix="nk-sdk-") as tmp:
         base = Path(tmp)
-        stage(args.prefix, base / "stage")
+        stage(args.prefix, base / "stage", version)
         archive = Path(shutil.make_archive(str(base / filename[:-4]), "zip", base / "stage"))
         with zipfile.ZipFile(archive) as sdk:
             sdk.extractall(base / "unpacked")

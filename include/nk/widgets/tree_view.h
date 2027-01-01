@@ -21,12 +21,12 @@ public:
 
     /// Sets the hierarchical model displayed by the view.
     void set_model(std::shared_ptr<TreeModel> model);
-    /// Returns the currently attached model, or nullptr.
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] TreeModel* model() const;
 
     /// Sets the selection model used for selected/current nodes.
     void set_selection_model(std::shared_ptr<SelectionModel> model);
-    /// Returns the currently attached selection model, or nullptr.
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] SelectionModel* selection_model() const;
 
     /// Sets the visual row height in logical pixels.

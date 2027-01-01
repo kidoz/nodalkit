@@ -25,6 +25,9 @@ enum class SelectionMode {
 /// Share a selection only between views of the same source model.
 class SelectionModel {
 public:
+    /// Returned by current_row() when keyboard navigation has no current row.
+    static constexpr std::size_t NoRow = static_cast<std::size_t>(-1);
+
     explicit SelectionModel(SelectionMode mode = SelectionMode::Single);
     ~SelectionModel();
 
@@ -43,23 +46,29 @@ public:
     /// Toggle selection for a row.
     void toggle(std::size_t row);
 
-    /// Clear all selection.
+    /// Deselect every row, preserving the current row.
     void clear();
 
     /// Whether a row is selected.
     [[nodiscard]] bool is_selected(std::size_t row) const;
 
-    /// All selected rows.
+    /// Borrowed from this selection. Copy before retaining a snapshot across changes.
     [[nodiscard]] const std::set<std::size_t>& selected_rows() const;
 
-    /// The "current" row (e.g. for keyboard navigation). -1 if none.
+    /// Keyboard navigation position, independent of selection. Returns NoRow if unset.
     [[nodiscard]] std::size_t current_row() const;
+
+    /// Tests for NoRow only. A standalone selection cannot validate model bounds.
+    [[nodiscard]] bool has_current_row() const { return current_row() != NoRow; }
+
+    /// Supply a valid source index or NoRow to clear the navigation position.
+    /// The index is stored without a bounds check.
     void set_current_row(std::size_t row);
 
     /// Emitted when the selection changes.
     Signal<>& on_selection_changed();
 
-    /// Emitted when the current row changes.
+    /// Reports the new current row, including NoRow when cleared.
     Signal<std::size_t>& on_current_changed();
 
 private:

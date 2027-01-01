@@ -31,8 +31,9 @@ public:
     /// Get item text by index.
     [[nodiscard]] std::string_view item(std::size_t index) const;
 
-    /// Currently selected index (-1 for none).
+    /// Negative when no item is selected. Use -1 to clear selection.
     [[nodiscard]] int selected_index() const;
+    /// Preserves negative values. Throws std::out_of_range at or above item_count().
     void set_selected_index(int index);
 
     /// Text of the currently selected item ("" if none).

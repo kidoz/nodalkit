@@ -24,7 +24,7 @@ class SegmentedControl;
 /// `append()` and `insert()` throw `std::invalid_argument` for a null page.
 /// A page that is already in a widget tree is rejected by the child contract.
 /// `set_selected_index()` throws `std::out_of_range` when the index does not
-/// name a page.
+/// name a page. Reapplying the current index, including -1 when empty, is a no-op.
 class ViewStack : public Widget {
 public:
     [[nodiscard]] static std::shared_ptr<ViewStack> create();

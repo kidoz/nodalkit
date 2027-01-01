@@ -1,6 +1,7 @@
 """Check an installed shared library against a release checkout on the same host."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import difflib
 import os
 from pathlib import Path
@@ -28,6 +29,24 @@ def main():
         raise SystemExit("Missing installed headers\n" + "\n".join(missing))
 
     compiler = shlex.split(os.environ.get("CXX", "c++"))
+    # Compile one translation unit per header so transitive includes from
+    # another SDK header cannot mask a missing prerequisite.
+    installed = sorted(path.relative_to(current) for path in (current / "nk").rglob("*.h"))
+    audit_source = Path(__file__).parents[1] / "public_api_audit/main.cpp"
+    includes = set(audit_source.read_text(encoding="utf-8").splitlines())
+    omitted = [str(h) for h in installed if f"#include <{h}>" not in includes]
+    if omitted:
+        raise SystemExit("Headers missing from the public API audit: " + ", ".join(omitted))
+    installed.append(Path("nk_version.h"))
+
+    def check_header(header):
+        subprocess.run([*compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                        "-I", current, "-x", "c++", "-fsyntax-only", "-"],
+                       input=f"#include <{header}>\n", text=True, check=True)
+
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as workers:
+        list(workers.map(check_header, installed))
+
     flags = shlex.split(pkg_config("--libs"))
     with tempfile.TemporaryDirectory(prefix="nk-abi-") as temp:
         def build(name, include, source):
@@ -49,9 +68,13 @@ def main():
         # The consumer sees only the release headers and links the current library.
         consumer = build("consumer", old, baseline / "tests/install_smoke/main.cpp")
         subprocess.run([consumer], check=True)
+        # Compiling the previous audit against its own declarations catches
+        # lost exports even if a matching entry disappears from today's audit.
+        audit = build("audit", old, baseline / "tests/public_api_audit/main.cpp")
+        subprocess.run([audit], check=True)
         fields = sum(".fields " in line for line in layouts[0])
-        print(f"Checked {len(headers)} headers, {len(layouts[0]) - fields} layouts, "
-              f"{fields} field groups and release consumer")
+        print(f"Checked {len(installed)} standalone headers, {len(layouts[0]) - fields} layouts, "
+              f"{fields} field groups, release symbol audit and consumer")
 
 
 if __name__ == "__main__":

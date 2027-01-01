@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.11.0] - Unreleased
+
+- Shared libraries use a minor-specific runtime name on Linux and macOS.
+  Link with pkg-config and ship the versioned runtime file alongside the app.
+  Rebuild applications when upgrading from 0.10.0. Windows still links statically.
+- `SelectionModel::NoRow` and `has_current_row()` expose the existing empty
+  navigation position. Clearing selection leaves that position unchanged.
+- The SDK checks compile installed headers independently and link the 0.10.0
+  symbol audit and consumer against the current shared library.
+
 ## [0.10.0] - 2027-01-01
 
 The tenth normal release of the NodalKit framework. 0.10.0 keeps the widget

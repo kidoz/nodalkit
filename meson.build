@@ -1,5 +1,5 @@
 project('NodalKit', 'cpp',
-        version : '0.10.0',
+        version : '0.11.0',
         meson_version : '>=1.11.0',
         default_options : ['warning_level=3', 'werror=true', 'cpp_std=c++20'])
 
@@ -502,7 +502,17 @@ if host_system == 'windows'
         cpp_args : nk_cpp_args,
     )
 else
+    # Each 0.x minor has its own runtime identity. Keep RC suffixes out
+    # of the loader's numeric version fields.
+    nk_library_version = meson.project_version().split('-')[0]
+    nk_abi_version = nk_version_parts[0]
+    if nk_abi_version == '0'
+        nk_abi_version += '.' + nk_version_parts[1]
+    endif
     nk_lib = shared_library('NodalKit', nk_sources,
+        version : nk_library_version,
+        soversion : nk_abi_version,
+        darwin_versions : [nk_abi_version, nk_library_version],
         include_directories : nk_inc,
         dependencies : nk_deps,
         install : true,

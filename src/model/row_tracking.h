@@ -6,7 +6,7 @@
 
 namespace nk::detail {
 
-inline constexpr auto NoRow = static_cast<std::size_t>(-1);
+inline constexpr auto NoRow = SelectionModel::NoRow;
 
 inline std::size_t current_row(const SelectionModel* selection) {
     if (!selection) {

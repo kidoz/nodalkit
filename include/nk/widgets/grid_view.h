@@ -22,12 +22,12 @@ public:
 
     /// Sets the item model displayed by the grid.
     void set_model(std::shared_ptr<AbstractListModel> model);
-    /// Returns the currently attached model, or nullptr.
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] AbstractListModel* model() const;
 
     /// Sets the selection model used for selected/current items.
     void set_selection_model(std::shared_ptr<SelectionModel> model);
-    /// Returns the currently attached selection model, or nullptr.
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] SelectionModel* selection_model() const;
 
     /// Sets each cell's width in logical pixels.

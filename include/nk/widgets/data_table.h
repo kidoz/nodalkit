@@ -54,11 +54,13 @@ public:
     ~DataTable() override;
 
     void set_model(std::shared_ptr<AbstractListModel> model);
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] AbstractListModel* model() const;
 
     /// Scroll the source row into view without changing selection. Respects the active sort.
     void reveal_row(std::size_t source_row);
     void set_selection_model(std::shared_ptr<SelectionModel> model);
+    /// Borrowed until replacement or view destruction. May be null.
     [[nodiscard]] SelectionModel* selection_model() const;
 
     void set_columns(std::vector<DataTableColumn> columns);

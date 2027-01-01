@@ -46,7 +46,9 @@ public:
     void set_tab_page(std::size_t index, std::shared_ptr<Widget> page);
     [[nodiscard]] Widget* tab_page(std::size_t index) const;
 
+    /// Selected tab, or -1 when empty.
     [[nodiscard]] int selected_index() const;
+    /// Throws std::out_of_range for a negative or missing tab index.
     void set_selected_index(int index);
 
     Signal<int>& on_selection_changed();
