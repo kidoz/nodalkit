@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.9.1] - 2027-01-01
+
+This patch release fixes event-loop shutdown, widget ownership, and editing in
+model-backed views. The 0.x API is still evolving. Rebuild consumers to pick
+up the header-only signal fix.
+
+### Changed
+*   Meson subprojects build the library and its required generated sources.
+    Examples, tests, tools, and the Catch2 dependency stay in standalone builds.
+    Consumers can remove local patches that skip those targets.
+*   ListView, GridView, and DataTable track insertions and removals once per
+    shared selection and source model. Removing the current row clears its
+    index. A full reset clears selection. Restore by stable item ID when needed.
+*   An unsorted SortListModel forwards data changes with their original range.
+    Sorted and structural changes still rebuild the mapping.
+*   Nested runs on the same event loop throw `std::logic_error`. Use `poll()`
+    for nested dispatch.
+
+### Fixed
+*   Releasing a disconnected signal callback can safely query the signal.
+*   Native and standalone event loops agree on running state and exit code.
+    Calling `EventLoop::quit(code)` also stops `Application::run()`.
+*   Invalid child assignments preserve the original container state and focus.
+    ViewStack reports replacement of the selected page at the same index.
+*   Views reject activation of stale rows. DataTable keeps drafts through
+    sorting and unrelated updates, and cancels them when the edited row
+    changes externally, disappears, or loses its identity in a reset.
+*   The trading terminal preserves the selected order when new orders arrive.
+
+### Support
+Linux Wayland is the primary target. macOS and Windows x64 with Clang are
+secondary targets. X11, OpenGL, Windows ARM64, and MinGW remain unsupported.
+GPU rendering remains experimental across platforms. Live IME, accessibility,
+and native file dialogs still need broader real-world validation.
+
 ## [0.9.0] - 2026-12-27
 
 The ninth normal release of the NodalKit framework. 0.9.0 keeps the widget
