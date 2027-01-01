@@ -20,7 +20,10 @@
 #include <utility>
 
 namespace trading {
-OrdersView::OrdersView(std::shared_ptr<TradingModel> model) : model_(std::move(model)) {
+OrdersView::OrdersView(std::shared_ptr<TradingModel> model)
+    : model_(std::move(model))
+    , seen_revision_(model_->order_revision())
+    , seen_row_count_(model_->orders().size()) {
     order_rows_ = std::make_shared<ViewListModel>(
         [model = model_] { return model->orders().size(); },
         [model = model_](std::size_t row) { return std::to_string(model->orders()[row].id); });
@@ -118,8 +121,13 @@ OrdersView::OrdersView(std::shared_ptr<TradingModel> model) : model_(std::move(m
 
 void OrdersView::refresh() {
     if (seen_row_count_ != model_->orders().size()) {
+        // The order log is append-only. Restore by identity across the model reset.
+        const auto selected = selected_order_id();
         order_rows_->rows_changed();
         seen_row_count_ = model_->orders().size();
+        if (selected) {
+            reveal_order(*selected);
+        }
     } else if (seen_revision_ != model_->order_revision()) {
         order_rows_->data_changed();
     }

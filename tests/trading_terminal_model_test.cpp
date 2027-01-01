@@ -281,6 +281,10 @@ TEST_CASE("Orders view retains source order identity across sorting and refresh"
         cancel->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Return}));
     REQUIRE(requested_id == second.value());
     REQUIRE(model->orders()[1].status == trading::OrderStatus::Working);
+    REQUIRE(
+        model->submit_order({"NODA", trading::OrderSide::Buy, trading::OrderType::Limit, 1, 1}));
+    orders.refresh();
+    REQUIRE(orders.selected_order_id() == second.value());
     REQUIRE(model->cancel_order(*requested_id));
     orders.refresh();
     REQUIRE(orders.selected_order_id() == second.value());
