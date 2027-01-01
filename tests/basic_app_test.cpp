@@ -7268,6 +7268,78 @@ TEST_CASE("Nested model views pass boundary scrolling to their viewport",
     }
 }
 
+TEST_CASE("DataTable keeps headers, rows and hit targets in place across focus changes",
+          "[app][table][focus]") {
+    nk::Window window;
+    auto parent = TestContainer::create();
+    auto field = nk::TextField::create("");
+    auto table = std::static_pointer_cast<nk::DataTable>(make_scroll_test_view("table", 3));
+    auto selection = std::make_shared<nk::SelectionModel>();
+    table->set_selection_model(selection);
+    parent->append(field);
+    parent->append(table);
+    window.set_child(parent);
+    parent->allocate({0, 0, 240, 180});
+    field->allocate({10, 4, 200, 30});
+    table->allocate({10, 40, 180, 130});
+    field->grab_focus();
+    REQUIRE_FALSE(nk::has_flag(table->state_flags(), nk::StateFlags::Focused));
+    const auto before = snapshot_scroll_test_view(*table);
+    const auto header = scroll_test_text_bounds(*before, "Name");
+    const auto row = scroll_test_text_bounds(*before, "row-1");
+    REQUIRE(header);
+    REQUIRE(row);
+
+    // Click just inside the second row, where a focus-dependent inset would hit the first.
+    const float y = table->allocation().y + 1.5F + table->header_height() + table->row_height();
+    for (const auto type : {nk::MouseEvent::Type::Press, nk::MouseEvent::Type::Release}) {
+        window.dispatch_mouse_event({.type = type, .x = 30, .y = y, .button = 1});
+    }
+    REQUIRE(nk::has_flag(table->state_flags(), nk::StateFlags::Focused));
+    CHECK(selection->is_selected(1));
+    const auto check_positions = [&] {
+        const auto snapshot = snapshot_scroll_test_view(*table);
+        CHECK(scroll_test_text_bounds(*snapshot, "Name") == header);
+        CHECK(scroll_test_text_bounds(*snapshot, "row-1") == row);
+    };
+    check_positions();
+    field->grab_focus();
+    REQUIRE_FALSE(nk::has_flag(table->state_flags(), nk::StateFlags::Focused));
+    check_positions();
+}
+
+TEST_CASE("DataTable excludes the horizontal scrollbar from row clicks", "[app][table][scroll]") {
+    auto table = std::static_pointer_cast<nk::DataTable>(make_scroll_test_view("table", 4));
+    table->set_columns({{.id = "name", .title = "Name", .width = 320.0F}});
+    auto selection = std::make_shared<nk::SelectionModel>();
+    table->set_selection_model(selection);
+    int activations = 0;
+    const auto connection = table->on_row_activated().connect([&](std::size_t) { ++activations; });
+    const float rows_bottom = 1.0F + table->header_height() + 2.0F * table->row_height();
+    const float height = rows_bottom + 12.0F + 1.0F;
+    table->allocate({0, 0, 180, height});
+    const auto press = [&](float y, int clicks) {
+        return table->handle_mouse_event({.type = nk::MouseEvent::Type::Press,
+                                          .x = 20,
+                                          .y = y,
+                                          .button = 1,
+                                          .click_count = clicks});
+    };
+    REQUIRE(press(rows_bottom - 0.5F, 1));
+    REQUIRE(selection->is_selected(1));
+    CHECK_FALSE(press(rows_bottom, 1));
+    CHECK_FALSE(press(height - 8.0F, 2));
+    CHECK(selection->current_row() == 1);
+    CHECK(selection->is_selected(1));
+    CHECK(activations == 0);
+
+    // With no overflow the same point belongs to the partially visible third row.
+    table->allocate({0, 0, 360, height});
+    REQUIRE(press(height - 8.0F, 2));
+    CHECK(selection->is_selected(2));
+    CHECK(activations == 1);
+}
+
 TEST_CASE("DataTable preserves precise movement on both axes and releases blocked diagonals",
           "[app][scroll][view-scroll]") {
     auto table = std::static_pointer_cast<nk::DataTable>(make_scroll_test_view("table", 20));

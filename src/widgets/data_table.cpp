@@ -60,10 +60,7 @@ std::vector<float> resolved_column_widths(std::span<const DataTableColumn> colum
 }
 
 Rect table_inner_rect(const DataTable& table) {
-    auto body = table.allocation();
-    if (has_flag(table.state_flags(), StateFlags::Focused)) {
-        body = {body.x + 2.0F, body.y + 2.0F, body.width - 4.0F, body.height - 4.0F};
-    }
+    const auto body = table.allocation();
     return {
         body.x + 1.0F,
         body.y + 1.0F,
@@ -710,9 +707,9 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
             return true;
         }
 
-        const auto body = table_body_rect(*this, impl_->header_height);
+        const auto rows = table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
         const int view_row = view_row_at_point(
-            impl_->display_model.get(), impl_->row_height, impl_->scroll_offset, body, point);
+            impl_->display_model.get(), impl_->row_height, impl_->scroll_offset, rows, point);
         if (view_row >= 0) {
             const auto source_row = source_row_for_view_row(static_cast<std::size_t>(view_row));
             if (impl_->selection) {
@@ -720,7 +717,7 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
                 impl_->selection->select(source_row);
             }
             const int cell =
-                column_at_point(column_widths, body, impl_->horizontal_scroll_offset, point);
+                column_at_point(column_widths, rows, impl_->horizontal_scroll_offset, point);
             if (cell >= 0) {
                 impl_->active_column = static_cast<std::size_t>(cell);
             }
@@ -732,7 +729,7 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
             }
             return true;
         }
-        return body.contains(point);
+        return rows.contains(point);
     }
 
     if (event.type == MouseEvent::Type::Move && impl_->resizing_column) {
@@ -877,15 +874,8 @@ bool DataTable::handle_key_event(const KeyEvent& event) {
 }
 
 void DataTable::snapshot(SnapshotContext& ctx) const {
-    const auto a = allocation();
+    const auto body = allocation();
     const float corner_radius = theme_number("corner-radius", 8.0F);
-    auto body = a;
-    if (has_flag(state_flags(), StateFlags::Focused)) {
-        const auto focus_ring = theme_color("focus-ring-color");
-        ctx.add_rounded_rect(
-            a, Color{focus_ring.r, focus_ring.g, focus_ring.b, 0.08F}, corner_radius + 1.0F);
-        body = {a.x + 1.5F, a.y + 1.5F, a.width - 3.0F, a.height - 3.0F};
-    }
 
     const auto background = theme_color("background", Color{1.0F, 1.0F, 1.0F, 1.0F});
     const auto border = theme_color("border-color");
@@ -906,14 +896,11 @@ void DataTable::snapshot(SnapshotContext& ctx) const {
     const auto scrollbar_thumb = theme_color("scrollbar-thumb-color");
 
     ctx.add_rounded_rect(body, background, corner_radius);
-    ctx.add_border(body, border, 1.0F, corner_radius);
+    const bool focused = has_flag(state_flags(), StateFlags::Focused);
+    ctx.add_border(body, focused ? focus_ring : border, 1.0F, corner_radius);
 
-    const Rect inner = {body.x + 1.0F,
-                        body.y + 1.0F,
-                        std::max(0.0F, body.width - 2.0F),
-                        std::max(0.0F, body.height - 2.0F)};
-    const Rect header = {
-        inner.x, inner.y, inner.width, std::min(impl_->header_height, inner.height)};
+    const Rect inner = table_inner_rect(*this);
+    const Rect header = table_header_rect(*this, impl_->header_height);
     const auto column_widths = resolved_column_widths(impl_->columns, inner.width);
     const bool show_h_scrollbar = total_column_width(impl_->columns) > inner.width;
     const Rect rows = table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
