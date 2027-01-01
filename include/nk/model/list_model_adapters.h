@@ -66,8 +66,9 @@ private:
 
 /// Wraps a source list model and exposes rows in a stable sorted order.
 ///
-/// Source model changes rebuild the sorted mapping and emit a model reset. Without a comparator
-/// or key extractor, the adapter preserves the source order. Equal keys retain source order.
+/// Without a comparator or key extractor, data changes pass through with their source
+/// range. Structural changes and sorted updates rebuild the mapping and emit a reset.
+/// Equal keys retain source order.
 class SortListModel : public AbstractListModel {
 public:
     SortListModel();

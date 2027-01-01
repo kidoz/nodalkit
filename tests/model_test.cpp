@@ -9,6 +9,23 @@
 #include <utility>
 #include <vector>
 
+TEST_CASE("Unsorted data changes retain the original range", "[model]") {
+    auto source = std::make_shared<nk::StringListModel>(std::vector<std::string>{"A", "B"});
+    nk::SortListModel display(source);
+    int resets = 0;
+    int changes = 0;
+    (void)display.on_model_reset().connect([&] { ++resets; });
+    (void)display.on_data_changed().connect([&](std::size_t first, std::size_t last) {
+        ++changes;
+        CHECK(first == 1);
+        CHECK(last == 1);
+        CHECK(display.display_text(first) == "C");
+    });
+    source->set_item(1, "C");
+    CHECK(changes == 1);
+    CHECK(resets == 0);
+}
+
 TEST_CASE("SortListModel extracts keys once and keeps equal keys in source order", "[model]") {
     const auto long_key = std::string(200, 'Z');
     auto source = std::make_shared<nk::StringListModel>(

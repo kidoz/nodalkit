@@ -233,8 +233,14 @@ void SortListModel::reconnect_source() {
         [this](std::size_t, std::size_t) { handle_source_changed(); })));
     source_connections_.push_back(ScopedConnection(source_->on_rows_removed().connect(
         [this](std::size_t, std::size_t) { handle_source_changed(); })));
-    source_connections_.push_back(ScopedConnection(source_->on_data_changed().connect(
-        [this](std::size_t, std::size_t) { handle_source_changed(); })));
+    source_connections_.push_back(ScopedConnection(
+        source_->on_data_changed().connect([this](std::size_t first, std::size_t last) {
+            if (!less_ && !sort_key_) {
+                notify_data_changed(first, last);
+            } else {
+                handle_source_changed();
+            }
+        })));
     source_connections_.push_back(
         ScopedConnection(source_->on_model_reset().connect([this] { handle_source_changed(); })));
 }
