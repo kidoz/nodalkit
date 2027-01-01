@@ -1522,7 +1522,9 @@ TEST_CASE("ViewStack shows one page and follows a segmented control", "[widgets]
     stack->set_selected_index(0);
     CHECK(control->selected_index() == 1);
 
+    const auto previous_count = selections.size();
     stack->remove(*inbox);
+    REQUIRE(selections.size() == previous_count + 1);
     CHECK(stack->page_count() == 1);
     CHECK(stack->current() == archive.get());
     CHECK(archive->is_visible());

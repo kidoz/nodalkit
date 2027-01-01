@@ -49,7 +49,8 @@ public:
     void bind_switcher(SegmentedControl& control);
     void unbind_switcher();
 
-    /// Emitted with the new index when the selected page changes.
+    /// Emitted when the selected page or its index changes, including when
+    /// removal selects the next page at the same index.
     Signal<int>& on_selection_changed();
 
     [[nodiscard]] SizeRequest measure(const Constraints& constraints) const override;

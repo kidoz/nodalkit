@@ -82,7 +82,7 @@ void ViewStack::remove(Widget& page) {
     }
     reveal();
     sync_switcher();
-    if (impl_->selected_index != previous) {
+    if (index == previous || impl_->selected_index != previous) {
         impl_->selection_changed.emit(impl_->selected_index);
     }
 }
