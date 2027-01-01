@@ -13,6 +13,10 @@ class NativeLoop {
 public:
     [[nodiscard]] EventLoop* get() const { return loop_; }
 
+    // Native input may request shutdown after a wait has already begun.
+    // Leave queued work for the next run when the pump is stopping.
+    bool poll_if_running() const { return loop_ && loop_->is_running() && loop_->poll(); }
+
     void request_quit(int code) {
         std::lock_guard lock(mutex_);
         if (loop_) {

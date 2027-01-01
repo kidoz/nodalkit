@@ -2844,7 +2844,14 @@ std::unique_ptr<NativeSurface> Win32Backend::create_surface(const WindowConfig& 
 
 int Win32Backend::run_event_loop(EventLoop& loop) {
     detail::LoopRun run(loop, &impl_->native_loop, [this] { wake_event_loop(); });
-    impl_->event_loop_thread_id = GetCurrentThreadId();
+
+    struct ThreadRegistration {
+        std::atomic<DWORD>& id;
+
+        ~ThreadRegistration() { id = 0; }
+    } registration{impl_->event_loop_thread_id};
+
+    registration.id = GetCurrentThreadId();
 
     MSG message{};
     while (loop.is_running()) {
@@ -2865,11 +2872,7 @@ int Win32Backend::run_event_loop(EventLoop& loop) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (!loop.is_running()) {
-            break;
-        }
-
-        loop.poll();
+        impl_->native_loop.poll_if_running();
         if (loop.is_running()) {
             MsgWaitForMultipleObjectsEx(0,
                                         nullptr,
@@ -2879,13 +2882,12 @@ int Win32Backend::run_event_loop(EventLoop& loop) {
         }
     }
 
-    impl_->event_loop_thread_id = 0;
     return loop.exit_code();
 }
 
 void Win32Backend::wake_event_loop() {
-    if (impl_->event_loop_thread_id != 0) {
-        PostThreadMessageW(impl_->event_loop_thread_id, kWakeMessage, 0, 0);
+    if (const DWORD thread_id = impl_->event_loop_thread_id.load(); thread_id != 0) {
+        PostThreadMessageW(thread_id, kWakeMessage, 0, 0);
     }
 }
 

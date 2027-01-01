@@ -1490,7 +1490,7 @@ int WaylandBackend::run_event_loop(EventLoop& loop) {
         }
 
         // Drive the NK event loop (posted tasks, timers, idle callbacks).
-        const bool did_work = loop.poll();
+        const bool did_work = impl_->native_loop.poll_if_running();
         if (impl_->input) {
             impl_->input->poll_clipboard_transfers();
         }

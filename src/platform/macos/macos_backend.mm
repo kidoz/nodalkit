@@ -542,8 +542,8 @@ int MacosBackend::run_event_loop(EventLoop& loop) {
                 }
             }
             auto* active_loop = impl->native_loop.get();
-            if (active_loop && !display_polling) {
-                active_loop->poll();
+            if (!display_polling) {
+                impl->native_loop.poll_if_running();
             }
             if (@available(macOS 14.0, *)) {
                 for (const auto& clock : stalled) {

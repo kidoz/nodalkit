@@ -55,6 +55,32 @@ TEST_CASE("Native pump deadlines follow work and worker shutdown across runs", "
     }
 }
 
+TEST_CASE("A native pump leaves new work queued after shutdown and detaches on exceptions",
+          "[event_loop]") {
+    nk::EventLoop loop;
+    nk::detail::NativeLoop native;
+    bool called = false;
+    {
+        nk::detail::LoopRun run(loop, &native);
+        native.request_quit(3);
+        loop.post([&] { called = true; });
+        CHECK_FALSE(native.poll_if_running());
+    }
+    CHECK_FALSE(native.poll_if_running());
+    CHECK_FALSE(called);
+    const auto pump = [&] {
+        nk::detail::LoopRun run(loop, &native);
+        native.poll_if_running();
+    };
+    pump();
+    REQUIRE(called);
+    loop.post([] { throw std::runtime_error("task"); });
+    CHECK_THROWS_AS(pump(), std::runtime_error);
+    CHECK(native.get() == nullptr);
+    CHECK_FALSE(loop.is_running());
+    CHECK_NOTHROW(pump());
+}
+
 TEST_CASE("One-shot timers fire once per schedule", "[event_loop]") {
     nk::EventLoop loop;
     int fired = 0;
