@@ -781,18 +781,20 @@ TEST_CASE("Metal uploads padded rows into private textures", "[metal][upload]") 
 }
 
 TEST_CASE("Metal renderer destruction releases scene allocations", "[metal][memory]") {
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    REQUIRE(device != nil);
-    const auto before = device.currentAllocatedSize;
-    for (int iteration = 0; iteration < 3; ++iteration) {
-        @autoreleasepool {
-            nk::MetalRendererUnderTest renderer;
-            REQUIRE(renderer.ensure_scene_texture(1024, 1024));
-            CHECK(device.currentAllocatedSize >= before + 4U * 1024U * 1024U);
+    // Driver allocations can outlive a renderer. Observe the actual scene
+    // texture without keeping it alive or counting unrelated device memory.
+    @autoreleasepool {
+        NSHashTable* scenes = [NSHashTable weakObjectsHashTable];
+        for (int iteration = 0; iteration < 3; ++iteration) {
+            @autoreleasepool {
+                nk::MetalRendererUnderTest renderer;
+                REQUIRE(renderer.ensure_scene_texture(1024, 1024));
+                [scenes addObject:renderer.scene_texture_];
+                REQUIRE([scenes anyObject] == renderer.scene_texture_);
+            }
+            CHECK([scenes anyObject] == nil);
         }
     }
-    CHECK(device.currentAllocatedSize < before + 1024U * 1024U);
-    [device release];
 }
 
 TEST_CASE("Metal texture cache and scene resizing release device allocations", "[metal][memory]") {
