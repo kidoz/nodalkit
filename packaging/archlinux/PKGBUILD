@@ -28,7 +28,7 @@ checkdepends=(
     'weston'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('c527f0d0bfe403b1b1de118f06bf939cdd22446e85b038d044c74ba922fbfadf')
 
 build() {
     cd "$pkgname-$pkgver"
