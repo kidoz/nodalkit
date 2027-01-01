@@ -22,7 +22,7 @@ checkdepends=(
     'catch2'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('4aac20949de22e142894d8870e7b124a80034b168685eec5b9833290887bc7f9')
 
 build() {
     cd "$pkgname-$pkgver"
