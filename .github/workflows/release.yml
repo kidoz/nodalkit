@@ -30,6 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            jq \
             ninja-build \
             pkg-config \
             libwayland-dev \
@@ -69,6 +70,14 @@ jobs:
           CC: clang
           CXX: clang++
         run: meson setup build-${{ matrix.os }}-${{ matrix.buildtype }} --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
+      - name: Verify the tag matches the configured SDK version
+        if: runner.os == 'Linux' && matrix.buildtype == 'debug'
+        run: |
+          version=$(meson introspect build-${{ matrix.os }}-${{ matrix.buildtype }} --projectinfo | jq -er .version)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag $GITHUB_REF_NAME does not match NodalKit v$version" >&2
+            exit 1
+          fi
       - name: Build
         run: meson compile -C build-${{ matrix.os }}-${{ matrix.buildtype }}
       # The suite exercises the real Wayland + Vulkan paths (native surfaces,
