@@ -1,7 +1,7 @@
 # Maintainer: Aleksandr Pavlov <ckidoz@gmail.com>
 pkgname=nodalkit
 pkgver=0.10.0
-pkgrel=1
+pkgrel=2
 pkgdesc='C++-first GUI toolkit for modern desktop applications'
 arch=('x86_64' 'aarch64')
 url='https://github.com/kidoz/nodalkit'
@@ -13,26 +13,52 @@ depends=(
     'fontconfig'
     'harfbuzz'
     'glib2'
+    'vulkan-icd-loader'
 )
 makedepends=(
-    'meson'
+    'meson>=1.11.0'
+    'vulkan-headers'
+    'glslang'
     'wayland-protocols'
 )
 checkdepends=(
     'catch2'
+    'ttf-dejavu'
+    'vulkan-swrast'
+    'weston'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('4aac20949de22e142894d8870e7b124a80034b168685eec5b9833290887bc7f9')
 
 build() {
     cd "$pkgname-$pkgver"
-    arch-meson build
+    # The optional live data feed is only used by the trading terminal example.
+    arch-meson build -Dvulkan=enabled -Dtrading_feed=disabled
     meson compile -C build
 }
 
 check() {
     cd "$pkgname-$pkgver"
-    meson test -C build --no-rebuild
+    # Native window and renderer tests need a compositor and a Vulkan device.
+    (
+        local runtime compositor
+        runtime=$(mktemp -d)
+        export XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY=nodalkit-test
+        export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
+        weston -B headless -S "$WAYLAND_DISPLAY" --idle-time=0 --no-config >build/weston.log 2>&1 &
+        compositor=$!
+        trap 'kill "$compositor" 2>/dev/null || true; wait "$compositor" || true; rmdir "$runtime" || true' EXIT
+        for _ in {1..100}; do
+            [[ -S "$runtime/$WAYLAND_DISPLAY" ]] && break
+            kill -0 "$compositor" 2>/dev/null || break
+            sleep 0.1
+        done
+        if [[ ! -S "$runtime/$WAYLAND_DISPLAY" ]]; then
+            cat build/weston.log >&2
+            exit 1
+        fi
+        meson test -C build --no-rebuild --print-errorlogs
+    )
 }
 
 package() {
