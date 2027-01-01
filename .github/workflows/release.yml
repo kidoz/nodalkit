@@ -1,6 +1,12 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to verify and publish
+        required: true
+        type: string
   push:
     tags:
       - 'v*'
@@ -8,12 +14,31 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
+  resolve-tag:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - name: Validate the release tag
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+      - name: Pin all jobs to the same commit
+        id: resolve
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   # 1. Release gate: the CI build-and-test matrix plus the sanitizer suite,
   #    run against the tag itself. Format and clang-tidy are already validated
   #    on main by ci.yml. Windows is a secondary supported target and gates
   #    releases (x64; see the README support policy).
   build-and-test:
+    needs: resolve-tag
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -25,6 +50,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.commit }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -75,8 +102,8 @@ jobs:
         if: runner.os == 'Linux' && matrix.buildtype == 'debug'
         run: |
           version=$(meson introspect build-${{ matrix.os }}-${{ matrix.buildtype }} --projectinfo | jq -er .version)
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME does not match NodalKit v$version" >&2
+          if [[ "$RELEASE_TAG" != "v$version" ]]; then
+            echo "Release tag $RELEASE_TAG does not match NodalKit v$version" >&2
             exit 1
           fi
       - name: Build
@@ -104,13 +131,16 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             export CC=clang CXX=clang++ CXX_LD=lld
           fi
-          meson setup build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} tests/install_smoke
+          meson setup build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} --buildtype=${{ matrix.buildtype }} tests/install_smoke
           meson test -C build-install-smoke-${{ matrix.os }}-${{ matrix.buildtype }} --print-errorlogs
 
   sanitizers:
+    needs: resolve-tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.commit }}
       - name: Install sanitizer dependencies
         run: |
           sudo apt-get update
@@ -159,15 +189,21 @@ jobs:
   #    body is the CHANGELOG section for the tag's version, not the whole
   #    file, so the notes stay scoped to this release.
   publish-release:
-    needs: [build-and-test, sanitizers]
+    needs: [resolve-tag, build-and-test, sanitizers]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+      - name: Confirm the tag still points to the tested commit
+        env:
+          TESTED_COMMIT: ${{ needs.resolve-tag.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$TESTED_COMMIT"
       - name: Extract the release notes for this tag
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           awk -v section="## [$version]" '
             $0 == section || index($0, section " ") == 1 { found = 1; next }
             /^## /                                       { found = 0 }
@@ -181,6 +217,7 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
           body_path: release-notes.md
           draft: false
           prerelease: false
