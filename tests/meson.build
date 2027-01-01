@@ -43,6 +43,12 @@ test_event_loop = executable('test_event_loop',
 )
 test('event_loop', test_event_loop)
 
+test_lifetime_stress = executable('test_lifetime_stress',
+    'lifetime_stress_test.cpp',
+    dependencies : [nk_dep, catch2_test_dep],
+)
+test('lifetime_stress', test_lifetime_stress, is_parallel : false, timeout : 90)
+
 test_property = executable('test_property',
     'property_test.cpp',
     dependencies : [nk_dep, catch2_test_dep],
