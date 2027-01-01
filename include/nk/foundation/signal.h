@@ -185,8 +185,10 @@ public:
         std::vector<Slot> local_slots;
         {
             std::lock_guard lock(shared_->mutex);
-            purge_disconnected();
+            // Keep even disconnected callbacks alive until after unlocking. Releasing
+            // their captures may run destructors that call back into this signal.
             local_slots = shared_->slots;
+            purge_disconnected();
         }
 
         if (!local_slots.empty()) {

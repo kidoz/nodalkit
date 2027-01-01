@@ -32,6 +32,29 @@ TEST_CASE("Signal disconnect stops later emissions", "[signal]") {
     REQUIRE_FALSE(conn.connected());
 }
 
+TEST_CASE("Purging a disconnected slot releases captures outside the signal lock", "[signal]") {
+    nk::Signal<> signal;
+    std::size_t active = 99;
+
+    struct Listener {
+        nk::Signal<>& signal;
+        std::size_t& active;
+
+        ~Listener() { active = signal.connection_count(); }
+    };
+
+    auto listener = std::make_shared<Listener>(signal, active);
+    auto retired = signal.connect([listener] {});
+    listener.reset();
+    retired.disconnect();
+    int calls = 0;
+    auto remaining = signal.connect([&] { ++calls; });
+    signal.emit();
+    CHECK(active == 1);
+    CHECK(remaining.connected());
+    CHECK(calls == 1);
+}
+
 TEST_CASE("ScopedConnection disconnects on destruction", "[signal]") {
     nk::Signal<> sig;
     int call_count = 0;
