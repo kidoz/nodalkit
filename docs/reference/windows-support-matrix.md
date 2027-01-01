@@ -72,6 +72,7 @@ available:
 ```powershell
 $env:CC = "clang"
 $env:CXX = "clang++"
+$env:CXX_LD = "lld"
 meson setup build-windows --buildtype=debug
 meson compile -C build-windows
 meson test -C build-windows --print-errorlogs --num-processes 1
@@ -110,6 +111,7 @@ but do not need the development SDK.
 ```powershell
 $env:CC = "clang"
 $env:CXX = "clang++"
+$env:CXX_LD = "lld"
 meson setup build-vk --buildtype=release -Dvulkan=enabled
 meson compile -C build-vk
 python tools/run_vulkan_validation.py meson test -C build-vk -v --num-processes 1 'vulkan_*' renderer basic_app

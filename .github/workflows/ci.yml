@@ -164,6 +164,7 @@ jobs:
     env:
       CC: clang
       CXX: clang++
+      CXX_LD: lld
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -214,6 +215,7 @@ jobs:
     env:
       CC: clang
       CXX: clang++
+      CXX_LD: lld
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: meson setup build-vk-gpu --buildtype=release -Dvulkan=enabled
@@ -254,6 +256,7 @@ jobs:
         env:
           CC: clang
           CXX: clang++
+          CXX_LD: lld
         run: meson setup build -Dvulkan=disabled --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
       - name: Configure (x86 / i686 cross)
         if: matrix.arch == 'x86'
@@ -271,6 +274,7 @@ jobs:
         env:
           CC: clang
           CXX: clang++
+          CXX_LD: lld
         run: python tests/subproject_smoke/run.py
       - name: Verify Vulkan-disabled applications have no Vulkan dependency
         if: matrix.arch == 'x64'
