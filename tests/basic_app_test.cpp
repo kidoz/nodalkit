@@ -7517,23 +7517,33 @@ TEST_CASE("Support exports omit free text and reject preexisting directories",
     auto root = nk::Box::create();
     auto visible = nk::TextField::create("marker-visible");
     visible->set_debug_name("marker-debug");
+    visible->ensure_accessible().set_name("marker-accessible");
+    visible->ensure_accessible().set_description("marker-description");
+    visible->set_tooltip("marker-tooltip");
     visible->set_placeholder("marker-placeholder");
     visible->add_style_class("marker-class");
     auto hidden = nk::TextField::create("marker-hidden");
     hidden->set_visible(false);
     auto secure = nk::TextField::create("marker-secure");
     secure->set_secure_text_entry(true);
+    secure->set_text("marker-changed");
+    secure->select_all();
     root->append(visible);
     root->append(hidden);
     root->append(secure);
     window.set_child(root);
     window.present();
+    secure->grab_focus();
+    REQUIRE(window.current_text_input_state().has_value());
+    CHECK(window.current_text_input_state()->secure);
+    CHECK(window.current_text_input_state()->text.empty());
     app.event_loop().post([] {}, "marker-task");
     REQUIRE(app.event_loop().poll());
     auto& inspector = window.inspector();
     const auto json = inspector.dump_widget_tree_json();
     REQUIRE(json.find("marker-hidden") != std::string::npos);
     REQUIRE(json.find("marker-secure") == std::string::npos);
+    REQUIRE(json.find("marker-changed") == std::string::npos);
     const auto dir = std::filesystem::temp_directory_path() /
                      ("nk-support-" +
                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
