@@ -1,4 +1,5 @@
 #include "../model/row_tracking.h"
+#include "row_damage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -219,10 +220,8 @@ struct GridView::Impl {
     float scroll_offset = 0.0F;
     std::size_t hovered_row = detail::NoRow;
     Signal<std::size_t> item_activated;
-    ScopedConnection rows_inserted;
-    ScopedConnection rows_removed;
+    detail::RowObserver rows;
     ScopedConnection data_changed;
-    ScopedConnection model_reset;
     ScopedConnection selection_changed;
     ScopedConnection current_changed;
 };
@@ -658,15 +657,13 @@ void GridView::snapshot(SnapshotContext& ctx) const {
 }
 
 void GridView::reconnect_model() {
-    impl_->rows_inserted.disconnect();
-    impl_->rows_removed.disconnect();
+    impl_->rows = {};
     impl_->data_changed.disconnect();
-    impl_->model_reset.disconnect();
     if (!impl_->model) {
         return;
     }
 
-    auto refresh = [this] {
+    impl_->rows.connect(*impl_->model, [this](detail::RowChange change) {
         const auto content = grid_content_rect(
             *this, impl_->model.get(), impl_->cell_width, impl_->cell_height, impl_->gap);
         clamp_scroll_offset(impl_->scroll_offset,
@@ -676,22 +673,26 @@ void GridView::reconnect_model() {
                             impl_->gap,
                             content.width,
                             content.height);
-        if (impl_->hovered_row >= impl_->model->row_count()) {
-            impl_->hovered_row = detail::NoRow;
-        }
+        impl_->hovered_row = change(impl_->hovered_row);
         sync_accessible_summary();
         queue_layout();
         queue_redraw();
-    };
-
-    impl_->rows_inserted = ScopedConnection(impl_->model->on_rows_inserted().connect(
-        [refresh](std::size_t, std::size_t) { refresh(); }));
-    impl_->rows_removed = ScopedConnection(impl_->model->on_rows_removed().connect(
-        [refresh](std::size_t, std::size_t) { refresh(); }));
-    impl_->data_changed = ScopedConnection(impl_->model->on_data_changed().connect(
-        [refresh](std::size_t, std::size_t) { refresh(); }));
-    impl_->model_reset =
-        ScopedConnection(impl_->model->on_model_reset().connect([refresh] { refresh(); }));
+    });
+    impl_->data_changed = ScopedConnection(
+        impl_->model->on_data_changed().connect([this](std::size_t first, std::size_t last) {
+            sync_accessible_summary();
+            const auto content = grid_content_rect(
+                *this, impl_->model.get(), impl_->cell_width, impl_->cell_height, impl_->gap);
+            const auto columns =
+                column_count_for_width(content.width, impl_->cell_width, impl_->gap);
+            queue_redraw(detail::row_damage(allocation(),
+                                            content,
+                                            impl_->scroll_offset,
+                                            impl_->cell_height,
+                                            first / columns,
+                                            last / columns,
+                                            impl_->gap));
+        }));
 }
 
 void GridView::queue_selection_redraw() {

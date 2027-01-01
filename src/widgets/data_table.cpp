@@ -1,4 +1,5 @@
 #include "../model/row_tracking.h"
+#include "row_damage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1101,7 +1102,14 @@ void DataTable::reconnect_model() {
         queue_redraw();
     };
     impl_->display_changed = ScopedConnection(impl_->display_model->on_data_changed().connect(
-        [refresh](std::size_t, std::size_t) { refresh(); }));
+        [this](std::size_t first, std::size_t last) {
+            // Sorted updates arrive as resets and still reposition the editor.
+            sync_accessible_summary();
+            const auto viewport =
+                table_rows_viewport_rect(*this, impl_->header_height, impl_->columns);
+            queue_redraw(detail::row_damage(
+                allocation(), viewport, impl_->scroll_offset, impl_->row_height, first, last));
+        }));
     impl_->model_reset =
         ScopedConnection(impl_->display_model->on_model_reset().connect(std::move(refresh)));
 }

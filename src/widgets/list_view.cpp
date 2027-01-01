@@ -1,4 +1,5 @@
 #include "../model/row_tracking.h"
+#include "row_damage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,14 +37,28 @@ struct ListView::Impl {
     float row_height = 24.0F;
     float scroll_offset = 0.0F;
     Signal<std::size_t> row_activated;
-    ScopedConnection rows_inserted;
-    ScopedConnection rows_removed;
+    detail::RowObserver rows;
     ScopedConnection data_changed;
-    ScopedConnection model_reset;
     ScopedConnection selection_changed;
     ScopedConnection current_changed;
     std::set<std::size_t> last_selected_rows;
     std::size_t last_current_row = static_cast<std::size_t>(-1);
+
+    // Detaching a child can call application code. Update the cache first.
+    std::size_t retire_items(ListView& view, auto matches) {
+        std::vector<std::shared_ptr<Widget>> retired;
+        std::erase_if(visible_items, [&](const auto& entry) {
+            if (!matches(entry.first)) {
+                return false;
+            }
+            retired.push_back(entry.second);
+            return true;
+        });
+        for (const auto& widget : retired) {
+            view.remove_child(*widget);
+        }
+        return retired.size();
+    }
 };
 
 Rect list_body_rect(const ListView& view) {
@@ -67,17 +82,6 @@ Rect list_inner_rect(const ListView& view) {
         std::max(0.0F, body.width - 2.0F),
         std::max(0.0F, body.height - 2.0F),
     };
-}
-
-Rect intersect_rect(Rect lhs, Rect rhs) {
-    const float left = std::max(lhs.x, rhs.x);
-    const float top = std::max(lhs.y, rhs.y);
-    const float right = std::min(lhs.right(), rhs.right());
-    const float bottom = std::min(lhs.bottom(), rhs.bottom());
-    if (right <= left || bottom <= top) {
-        return {};
-    }
-    return {left, top, right - left, bottom - top};
 }
 
 Rect list_content_rect(const ListView& view,
@@ -160,25 +164,42 @@ void ListView::set_model(std::shared_ptr<AbstractListModel> model) {
     (void)clear_visible_items();
     impl_->model = std::move(model);
     impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
-    impl_->rows_inserted.disconnect();
-    impl_->rows_removed.disconnect();
+    impl_->rows = {};
     impl_->data_changed.disconnect();
-    impl_->model_reset.disconnect();
     if (impl_->model) {
-        auto refresh = [this] {
+        impl_->rows.connect(*impl_->model, [this](detail::RowChange) {
             (void)clear_visible_items();
+            clamp_scroll_offset(impl_->scroll_offset,
+                                impl_->model.get(),
+                                impl_->row_height,
+                                list_inner_rect(*this).height);
             sync_accessible_summary();
             queue_layout();
             queue_redraw();
-        };
-        impl_->rows_inserted = ScopedConnection(impl_->model->on_rows_inserted().connect(
-            [refresh](std::size_t, std::size_t) { refresh(); }));
-        impl_->rows_removed = ScopedConnection(impl_->model->on_rows_removed().connect(
-            [refresh](std::size_t, std::size_t) { refresh(); }));
-        impl_->data_changed = ScopedConnection(impl_->model->on_data_changed().connect(
-            [refresh](std::size_t, std::size_t) { refresh(); }));
-        impl_->model_reset =
-            ScopedConnection(impl_->model->on_model_reset().connect([refresh] { refresh(); }));
+        });
+        impl_->data_changed = ScopedConnection(
+            impl_->model->on_data_changed().connect([this](std::size_t first, std::size_t last) {
+                sync_accessible_summary();
+                const auto content =
+                    list_content_rect(*this,
+                                      impl_->model.get(),
+                                      impl_->row_height,
+                                      theme_string("scrollbar-mode", "persistent") == "overlay");
+                const auto damage = detail::row_damage(
+                    allocation(), content, impl_->scroll_offset, impl_->row_height, first, last);
+                if (impl_->factory) {
+                    const auto removed = impl_->retire_items(*this, [first, last](std::size_t row) {
+                        return first <= row && row <= last;
+                    });
+                    if (removed != 0) {
+                        note_model_view_sync_for_diagnostics(0, 0, removed);
+                    }
+                    if (removed != 0 || damage.height > 0) {
+                        queue_layout();
+                    }
+                }
+                queue_redraw(damage);
+            }));
     }
     clamp_scroll_offset(
         impl_->scroll_offset, impl_->model.get(), impl_->row_height, list_inner_rect(*this).height);
@@ -497,14 +518,15 @@ void ListView::snapshot(SnapshotContext& ctx) const {
 
 std::size_t ListView::clear_visible_items() {
     std::size_t disposed = 0;
-    for (auto& [row, widget] : impl_->visible_items) {
+    decltype(impl_->visible_items) retired;
+    retired.swap(impl_->visible_items);
+    for (auto& [row, widget] : retired) {
         (void)row;
         if (widget) {
             remove_child(*widget);
             ++disposed;
         }
     }
-    impl_->visible_items.clear();
     return disposed;
 }
 
@@ -542,7 +564,9 @@ void ListView::sync_visible_items() {
     next_visible_items.reserve(last_row - first_row + 1);
     std::size_t materialized_rows = 0;
     std::size_t reused_rows = 0;
-    std::size_t disposed_rows = 0;
+    const auto disposed_rows = impl_->retire_items(*this, [first_row, last_row](std::size_t row) {
+        return row < first_row || row > last_row;
+    });
 
     for (std::size_t row = first_row; row <= last_row; ++row) {
         std::shared_ptr<Widget> row_widget;
@@ -557,7 +581,7 @@ void ListView::sync_visible_items() {
         } else {
             row_widget = impl_->factory(row);
             if (row_widget) {
-                append_child(row_widget);
+                insert_child(next_visible_items.size(), row_widget);
                 ++materialized_rows;
             }
         }
@@ -575,16 +599,6 @@ void ListView::sync_visible_items() {
         next_visible_items.push_back({row, row_widget});
     }
 
-    for (auto& [row, widget] : impl_->visible_items) {
-        auto still_visible = std::find_if(next_visible_items.begin(),
-                                          next_visible_items.end(),
-                                          [row](const auto& entry) { return entry.first == row; });
-        if (still_visible == next_visible_items.end() && widget) {
-            remove_child(*widget);
-            ++disposed_rows;
-        }
-    }
-
     impl_->visible_items = std::move(next_visible_items);
     note_model_view_sync_for_diagnostics(materialized_rows, reused_rows, disposed_rows);
 }
@@ -599,23 +613,8 @@ Rect ListView::local_row_damage_rect(std::size_t row) const {
                           impl_->model.get(),
                           impl_->row_height,
                           theme_string("scrollbar-mode", "persistent") == "overlay");
-    if (content_rect.width <= 0.0F || content_rect.height <= 0.0F) {
-        return {};
-    }
-
-    const Rect absolute_row_rect = {
-        content_rect.x,
-        content_rect.y + (static_cast<float>(row) * impl_->row_height) - impl_->scroll_offset,
-        content_rect.width,
-        impl_->row_height,
-    };
-    const auto clipped = intersect_rect(absolute_row_rect, content_rect);
-    if (clipped.width <= 0.0F || clipped.height <= 0.0F) {
-        return {};
-    }
-
-    const auto a = allocation();
-    return {clipped.x - a.x, clipped.y - a.y, clipped.width, clipped.height};
+    return detail::row_damage(
+        allocation(), content_rect, impl_->scroll_offset, impl_->row_height, row, row);
 }
 
 void ListView::queue_row_redraw(std::size_t row) {

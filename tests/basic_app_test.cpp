@@ -6212,6 +6212,86 @@ TEST_CASE("GridLayout places children by row, column, and span", "[app][layout]"
     REQUIRE(spanning->allocation() == nk::Rect{0.0F, 36.0F, 124.0F, 40.0F});
 }
 
+TEST_CASE("Cell changes damage visible rows without requesting layout", "[app][model]") {
+    nk::Application app(0, nullptr);
+    nk::Window window({.title = "Damage", .width = 400, .height = 300});
+    auto source = std::make_shared<nk::StringListModel>(std::vector<std::string>(100, "before"));
+    auto selection = std::make_shared<nk::SelectionModel>();
+    std::shared_ptr<nk::Widget> view;
+    SECTION("List") {
+        auto list = nk::ListView::create();
+        list->set_model(source);
+        list->set_selection_model(selection);
+        view = list;
+    }
+    SECTION("Grid") {
+        auto grid = nk::GridView::create();
+        grid->set_model(source);
+        grid->set_selection_model(selection);
+        view = grid;
+    }
+    SECTION("Table") {
+        auto table = nk::DataTable::create();
+        table->set_model(source);
+        table->set_columns({{.id = "name", .title = "Name"}});
+        table->set_selection_model(selection);
+        view = table;
+    }
+    selection->set_current_row(1);
+    window.set_child(view);
+    window.present();
+    REQUIRE(app.event_loop().poll());
+    REQUIRE(view->accessible());
+    CHECK(view->accessible()->value().find("before") != std::string_view::npos);
+    source->set_item(99, "offscreen");
+    CHECK_FALSE(view->debug_pending_layout());
+    CHECK_FALSE(view->debug_pending_redraw());
+    source->set_item(1, "visible");
+    CHECK_FALSE(view->debug_pending_layout());
+    CHECK(view->accessible()->value().find("visible") != std::string_view::npos);
+    REQUIRE(view->debug_pending_redraw());
+    const auto damage = view->debug_damage_regions();
+    REQUIRE(damage.size() == 1);
+    CHECK(damage.front().height > 0);
+    CHECK(damage.front().height < view->allocation().height);
+    view->queue_redraw();
+    source->set_item(2, "visible too");
+    CHECK(view->debug_damage_regions() == std::vector<nk::Rect>{view->allocation()});
+    source->remove(1);
+    CHECK(view->debug_pending_layout());
+}
+
+TEST_CASE("A factory refresh keeps unaffected rows and releases only the replaced child",
+          "[app][list]") {
+    auto source = std::make_shared<nk::StringListModel>(std::vector<std::string>(100, "initial"));
+    auto list = nk::ListView::create();
+    list->set_model(source);
+    int made = 0;
+    list->set_item_factory([&](std::size_t row) {
+        ++made;
+        return nk::Label::create(source->display_text(row));
+    });
+    const nk::Rect area{10, 20, 200, 120};
+    list->allocate(area);
+    const int initial = made;
+    REQUIRE(list->children().size() >= 3);
+    const auto first = list->children()[0];
+    const auto replaced = list->children()[1];
+    const auto third = list->children()[2];
+    source->set_item(95, "hidden");
+    list->allocate(area);
+    CHECK(made == initial);
+    source->set_item(1, "replacement");
+    list->allocate(area);
+    CHECK(made == initial + 1);
+    REQUIRE(list->children().size() >= 3);
+    CHECK(list->children()[0] == first);
+    CHECK(list->children()[2] == third);
+    CHECK(replaced->parent() == nullptr);
+    CHECK(list->children()[1]->parent() == list.get());
+    CHECK(std::static_pointer_cast<nk::Label>(list->children()[1])->text() == "replacement");
+}
+
 TEST_CASE("ListView item factories materialize visible rows and refresh on scroll", "[app][list]") {
     auto model = std::make_shared<nk::StringListModel>(
         std::vector<std::string>{"Alpha", "Beta", "Gamma", "Delta", "Epsilon"});
@@ -6236,14 +6316,18 @@ TEST_CASE("ListView item factories materialize visible rows and refresh on scrol
         .scroll_dy = -1.0F,
     });
 
-    bool saw_beta = false;
-    for (const auto& child : list_view->children()) {
-        auto* label = dynamic_cast<nk::Label*>(child.get());
-        if (label != nullptr && label->text() == "Beta") {
-            saw_beta = true;
+    REQUIRE(list_view->children().size() == 3);
+    const auto check_order = [&](std::size_t first) {
+        for (const auto& child : list_view->children()) {
+            auto* label = dynamic_cast<nk::Label*>(child.get());
+            REQUIRE(label);
+            CHECK(label->text() == model->display_text(first++));
         }
-    }
-    REQUIRE(saw_beta);
+    };
+    check_order(1);
+    list_view->handle_mouse_event(
+        {.type = nk::MouseEvent::Type::Scroll, .x = 20, .y = 20, .scroll_dy = 1});
+    check_order(0);
 }
 
 TEST_CASE("SelectionModel single mode deselects previous rows", "[app]") {

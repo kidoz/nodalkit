@@ -668,6 +668,12 @@ void Widget::queue_redraw(Rect damage) {
     if (rect_is_empty(damage)) {
         return;
     }
+    // Preserve a full pending frame while still notifying the host about
+    // input state changes on a focused widget.
+    if (impl_->host_window && impl_->debug_pending_redraw && impl_->queued_redraw_regions.empty()) {
+        queue_redraw();
+        return;
+    }
 
     bool merged = false;
     for (auto& existing : impl_->queued_redraw_regions) {
