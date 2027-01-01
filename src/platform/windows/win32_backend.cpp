@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -134,7 +135,7 @@ std::string wide_to_utf8(std::wstring_view text) {
 
 float query_dpi_scale(HWND hwnd) {
     using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
-    static const auto get_dpi_for_window = reinterpret_cast<GetDpiForWindowFn>(
+    static const auto get_dpi_for_window = std::bit_cast<GetDpiForWindowFn>(
         GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
     if (get_dpi_for_window != nullptr && hwnd != nullptr) {
         return static_cast<float>(get_dpi_for_window(hwnd)) / 96.0F;
@@ -357,7 +358,7 @@ SystemPreferences query_system_preferences() {
     using RtlGetVersionFn = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
     if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"); ntdll != nullptr) {
         auto rtl_get_version =
-            reinterpret_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"));
+            std::bit_cast<RtlGetVersionFn>(GetProcAddress(ntdll, "RtlGetVersion"));
         if (rtl_get_version != nullptr) {
             RTL_OSVERSIONINFOW version_info{};
             version_info.dwOSVersionInfoSize = sizeof(version_info);
@@ -669,7 +670,7 @@ RECT logical_client_rect_for_window(Size logical_size,
     RECT rect{0, 0, pixel_width, pixel_height};
 
     using AdjustWindowRectExForDpiFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
-    static const auto adjust_for_dpi = reinterpret_cast<AdjustWindowRectExForDpiFn>(
+    static const auto adjust_for_dpi = std::bit_cast<AdjustWindowRectExForDpiFn>(
         GetProcAddress(GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi"));
     if (adjust_for_dpi != nullptr) {
         adjust_for_dpi(&rect,
@@ -2754,7 +2755,7 @@ Win32Backend::~Win32Backend() = default;
 Result<void> Win32Backend::initialize() {
     using SetProcessDpiAwarenessContextFn = BOOL(WINAPI*)(HANDLE);
     static const auto set_process_dpi_awareness_context =
-        reinterpret_cast<SetProcessDpiAwarenessContextFn>(
+        std::bit_cast<SetProcessDpiAwarenessContextFn>(
             GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext"));
     if (set_process_dpi_awareness_context != nullptr) {
         (void)set_process_dpi_awareness_context(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

@@ -14,6 +14,7 @@
 #include "../src/accessibility/accessibility_tree.h"
 
 #include <atomic>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstring>
@@ -342,7 +343,7 @@ TEST_CASE("Win32 UIA geometry and automation ids match the model", "[windows][ui
     POINT origin{0, 0};
     ClientToScreen(hwnd, &origin);
     UINT dpi = 96;
-    if (const auto get_dpi = reinterpret_cast<UINT (*)(HWND)>(
+    if (const auto get_dpi = std::bit_cast<UINT(WINAPI*)(HWND)>(
             GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"))) {
         dpi = get_dpi(hwnd);
     }
