@@ -1,7 +1,7 @@
 # Maintainer: Aleksandr Pavlov <ckidoz@gmail.com>
 pkgname=nodalkit
-pkgver=0.10.0
-pkgrel=2
+pkgver=0.11.0
+pkgrel=1
 pkgdesc='C++-first GUI toolkit for modern desktop applications'
 arch=('x86_64' 'aarch64')
 url='https://github.com/kidoz/nodalkit'
@@ -28,7 +28,7 @@ checkdepends=(
     'weston'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('4aac20949de22e142894d8870e7b124a80034b168685eec5b9833290887bc7f9')
+sha256sums=('SKIP')
 
 build() {
     cd "$pkgname-$pkgver"

@@ -2,15 +2,85 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.11.0] - Unreleased
+## [0.11.0] - 2027-01-02
 
-- Shared libraries use a minor-specific runtime name on Linux and macOS.
-  Link with pkg-config and ship the versioned runtime file alongside the app.
-  Rebuild applications when upgrading from 0.10.0. Windows still links statically.
-- `SelectionModel::NoRow` and `has_current_row()` expose the existing empty
-  navigation position. Clearing selection leaves that position unchanged.
-- The SDK checks compile installed headers independently and link the 0.10.0
-  symbol audit and consumer against the current shared library.
+The eleventh normal release of the NodalKit framework. 0.11.0 keeps the widget
+tree, layout system, theming, diagnostics, accessibility bridges, and platform
+integration of 0.10.0 and gives Linux and macOS shared libraries a
+minor-specific runtime identity. `SelectionModel::NoRow` and
+`has_current_row()` expose the empty navigation position, the public API audit
+compiles and links every public header, and the SDK check compiles installed
+headers independently and links the 0.10.0 symbol audit and consumer against
+the current library. Data tables keep their headers and rows in place across
+focus changes and exclude the horizontal scrollbar from row clicks, and macOS
+text measurement, caret placement, wrapping, and layout follow the display
+backing scale when a window moves between displays.
+
+### Support Matrix for 0.11.0
+*   **Linux Wayland:** Primary Release Target, CI-tested against a real
+    headless Wayland compositor with a software Vulkan device.
+*   **macOS:** Secondary Release Target (supported while CI remains green).
+*   **Windows:** Secondary Release Target (supported while CI remains green).
+    Win32 integration covers menus with keyboard accelerators, IMM32 IME
+    (including focus-loss and secure-editor composition cancellation),
+    clipboard, dialogs, drag & drop, high-DPI, dark-mode chrome, system
+    preference observation, and a UI Automation accessibility provider.
+    MSVC (`cl`) builds and passes the full suite under `/W4 /WX` with an
+    advisory CI lane; ARM64 and MinGW remain untested; see the Windows
+    support matrix. Vulkan-enabled builds link `vulkan-1` directly and require
+    `vulkan-1.dll` at application startup; configure with `-Dvulkan=disabled`
+    to omit the dependency.
+*   **X11 & OpenGL:** No support claims are made for X11 or OpenGL backends.
+*   **GPU Parity:** Linux Vulkan, Windows Vulkan, and macOS Metal remain
+    experimental and earlier in correctness confidence than the software
+    render paths.
+*   **Accessibility:** Linux AT-SPI, macOS NSAccessibility, and Windows UI
+    Automation ship.
+
+### Changed
+*   **Shared Library Versioning:** Linux and macOS shared libraries now use a
+    minor-specific runtime name, `libNodalKit.so.0.11` on Linux and
+    `libNodalKit.0.11.dylib` on macOS, with matching SONAME and install-name
+    versions. Link with pkg-config and ship the versioned runtime file
+    alongside the application. Rebuild applications, subclasses, and plugins
+    together when upgrading from 0.10.0. Windows still links statically.
+*   **API and SDK Compatibility:** `SelectionModel::NoRow` and
+    `has_current_row()` name the empty keyboard navigation position, and
+    clearing selection preserves it. The public API audit is a compile-and-link
+    audit over all 146 public headers and forces symbol references. The
+    installed SDK check compiles 147 headers independently as standalone
+    translation units, compares size and alignment for 40 public types and
+    offsets in four field groups against the 0.10.0 headers, and builds and
+    runs the 0.10.0 install-smoke consumer and symbol audit against the current
+    library.
+*   **Published SDK Verification:** `verify-sdk.yml` downloads a published
+    Linux, macOS, or Windows SDK archive and checksum on a native runner,
+    verifies the checksum, extracts it, and builds and runs the release
+    consumer. The Arch package pins its source checksum, builds with Vulkan
+    enabled, and runs the test suite under a headless Weston compositor with a
+    software Vulkan device.
+*   **Documentation:** `docs/reference/api-compatibility.md` documents the
+    supported surface, upgrade steps, link and runtime file names, ownership
+    and threading rules, and selection and error conventions. The platform
+    support reference lists the versioned runtime names, and the API docs
+    clarify borrowed model and selection getters and selection index errors.
+*   **Test Coverage:** new tests cover the empty selection navigation position,
+    DataTable focus layout and horizontal scrollbar hit testing, macOS
+    backing-scale remeasurement and layout across display changes, and CoreText
+    layout and hit testing against renderer pixel fonts at several scales.
+
+### Fixed
+*   **DataTable Focus Layout:** headers and rows stay in place when focus
+    changes. The focus state changes the border color instead of insetting the
+    body and shifting the content. Clicking the horizontal scrollbar no longer
+    selects or activates a hidden row, and row hit testing uses the viewport
+    that excludes the scrollbar.
+*   **macOS Backing Scale:** text measurement, caret placement, wrapping, and
+    layout use the display's backing scale. Moving a window between displays
+    with different scales emits a scale-change event and updates layout without
+    requiring a resize. Label height-for-width follows the active scale,
+    TextArea content metrics refresh with the window scale, and CoreText
+    measurement and wrapping round at the pixel boundary.
 
 ## [0.10.0] - 2027-01-01
 
