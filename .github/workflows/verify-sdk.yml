@@ -65,7 +65,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config libwayland-client0 libxkbcommon0 libfontconfig1 libharfbuzz0 libvulkan1
+          sudo apt-get install -y ninja-build pkg-config libwayland-client0 libxkbcommon0 libfontconfig1 libharfbuzz0b libvulkan1
           pipx install meson
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
