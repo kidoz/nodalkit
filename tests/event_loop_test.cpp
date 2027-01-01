@@ -95,20 +95,19 @@ TEST_CASE("Interval timers re-arm after each fire and stop when cancelled", "[ev
     nk::EventLoop loop;
     int ticks = 0;
 
-    // A zero interval is indistinguishable from a one-shot, so exercise a
-    // real interval here. The first poll runs before the interval elapses.
-    auto handle = loop.set_interval(1ms, [&] { ++ticks; }, "test-interval");
-    loop.poll();
-    std::this_thread::sleep_for(2ms);
-    loop.poll();
-    std::this_thread::sleep_for(2ms);
-    loop.poll();
-    REQUIRE(ticks == 2);
+    // Scheduling can take longer than the interval. Poll only after each
+    // deadline and check that each poll delivers exactly one tick.
+    const auto handle = loop.set_interval(1ms, [&] { ++ticks; }, "test-interval");
+    for (int expected = 1; expected <= 2; ++expected) {
+        std::this_thread::sleep_for(2ms);
+        REQUIRE(loop.poll());
+        REQUIRE(ticks == expected);
+    }
 
     loop.cancel(handle);
     std::this_thread::sleep_for(2ms);
-    loop.poll();
-    REQUIRE(ticks == 2);
+    CHECK_FALSE(loop.poll());
+    CHECK(ticks == 2);
 }
 
 TEST_CASE("Scheduling timers from a timer callback does not corrupt the timer list",
