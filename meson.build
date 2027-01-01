@@ -537,6 +537,8 @@ pkgconfig.generate(
     version : meson.project_version(),
 )
 
-subdir('examples')
-subdir('tests')
-subdir('tools')
+if not meson.is_subproject()
+    subdir('examples')
+    subdir('tests')
+    subdir('tools')
+endif

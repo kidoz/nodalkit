@@ -28,6 +28,10 @@ executable('frontend', 'main.cpp',
 `nk_dep` carries the include directories and links the NodalKit library. On
 Windows it also pulls in the transitive Win32 import libraries.
 
+As a subproject, NodalKit builds only the library and skips the Catch2
+dependency check. Build NodalKit standalone to include its examples, tests,
+and tools.
+
 ## Isolate C++20 to the GUI target
 
 Set the standard on the frontend target. The core keeps the project's
