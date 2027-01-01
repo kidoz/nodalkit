@@ -113,6 +113,28 @@ bool dispatch_mouse_bubble(nk::Widget* target, const nk::MouseEvent& event) {
 
 } // namespace
 
+TEST_CASE("A retained overflow menu disconnects when its owner goes away", "[widgets][lifetime]") {
+    std::shared_ptr<nk::Widget> owner;
+    SECTION("Breadcrumb") {
+        owner = nk::Breadcrumb::create();
+    }
+    SECTION("Tab bar") {
+        owner = nk::TabBar::create();
+    }
+    REQUIRE_FALSE(owner->children().empty());
+    auto menu = std::dynamic_pointer_cast<nk::ContextMenu>(owner->children().back());
+    REQUIRE(menu);
+    auto& activated = menu->on_item_activated();
+    REQUIRE(activated.connection_count() == 1);
+    int calls = 0;
+    nk::ScopedConnection other(activated.connect([&](int) { ++calls; }));
+    owner.reset();
+    REQUIRE(menu->parent() == nullptr);
+    REQUIRE(activated.connection_count() == 1);
+    activated.emit(0);
+    CHECK(calls == 1);
+}
+
 TEST_CASE("TabBar manages tabs and selection", "[widgets][tab_bar]") {
     auto bar = nk::TabBar::create();
     REQUIRE(bar->tab_count() == 0);

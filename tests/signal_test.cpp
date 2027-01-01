@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nk/foundation/signal.h>
 #include <string>
+#include <vector>
 
 TEST_CASE("Signal emits to connected slots", "[signal]") {
     nk::Signal<int> sig;
@@ -53,6 +54,31 @@ TEST_CASE("Purging a disconnected slot releases captures outside the signal lock
     CHECK(active == 1);
     CHECK(remaining.connected());
     CHECK(calls == 1);
+}
+
+TEST_CASE("Subscription churn on a quiet signal releases retired listeners", "[signal][lifetime]") {
+    nk::Signal<> signal;
+    auto payload = std::make_shared<int>(0);
+    std::vector<int> order;
+    nk::ScopedConnection first(signal.connect([&] { order.push_back(1); }));
+
+    struct Listener {
+        nk::Signal<>& signal;
+        std::shared_ptr<int> payload;
+
+        ~Listener() { *payload += static_cast<int>(signal.connection_count()); }
+    };
+
+    for (int i = 0; i < 10000; ++i) {
+        auto listener = std::make_shared<Listener>(signal, payload);
+        nk::ScopedConnection transient(signal.connect([listener] {}));
+    }
+    CHECK(payload.use_count() < 100);
+    CHECK(*payload > 0);
+    nk::ScopedConnection second(signal.connect([&] { order.push_back(2); }));
+    signal.emit();
+    CHECK(payload.use_count() == 1);
+    CHECK(order == std::vector<int>{1, 2});
 }
 
 TEST_CASE("ScopedConnection disconnects on destruction", "[signal]") {

@@ -447,6 +447,10 @@ void force_symbol_references() {
     require_symbol(&nk::log_level);
     require_symbol(&nk::log);
     require_symbol(&nk::detail::should_log);
+    require_symbol(&nk::Signal<int>::connect);
+    require_symbol(&nk::Signal<int>::emit);
+    require_symbol(&nk::Signal<int>::connection_count);
+    require_symbol(&nk::Signal<int>::disconnect_all);
     require_symbol(static_cast<void (nk::Connection::*)()>(&nk::Connection::disconnect));
     require_symbol(static_cast<bool (nk::Connection::*)() const>(&nk::Connection::connected));
     require_symbol(

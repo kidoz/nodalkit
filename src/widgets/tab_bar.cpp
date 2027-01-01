@@ -78,6 +78,7 @@ struct TabBar::Impl {
     std::vector<Tab> tabs;
     std::vector<int> overflow_map;
     std::shared_ptr<ContextMenu> overflow_menu;
+    ScopedConnection overflow_activation;
     Signal<int> selection_changed;
     Signal<std::size_t, std::size_t> moved;
     int selected_index = -1;
@@ -98,12 +99,13 @@ TabBar::TabBar() : impl_(std::make_unique<Impl>()) {
     accessible.set_role(AccessibleRole::TabList);
     impl_->overflow_menu = ContextMenu::create();
     append_child(impl_->overflow_menu);
-    (void)impl_->overflow_menu->on_item_activated().connect([this](int index) {
-        if (index < 0 || index >= static_cast<int>(impl_->overflow_map.size())) {
-            return;
-        }
-        set_selected_index(impl_->overflow_map[static_cast<std::size_t>(index)]);
-    });
+    impl_->overflow_activation =
+        ScopedConnection(impl_->overflow_menu->on_item_activated().connect([this](int index) {
+            if (index < 0 || index >= static_cast<int>(impl_->overflow_map.size())) {
+                return;
+            }
+            set_selected_index(impl_->overflow_map[static_cast<std::size_t>(index)]);
+        }));
 }
 
 TabBar::~TabBar() = default;

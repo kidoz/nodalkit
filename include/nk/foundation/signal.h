@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -166,11 +167,22 @@ public:
         return *this;
     }
 
-    /// Connect a slot. Returns a Connection handle.
+    /// Connect a slot. Returns a Connection handle. Disconnected captures
+    /// are reclaimed on emission, periodic connection cleanup or destruction.
     [[nodiscard]] Connection connect(SlotType slot) {
         auto state = std::make_shared<detail::ConnectionState>();
+        // Long-lived sources may gain and lose listeners without ever emitting.
+        // Scan about once per table of new connections, even when most stay live.
+        // As in emit(), release captures only after unlocking.
+        std::vector<Slot> retired;
         std::lock_guard lock(shared_->mutex);
         state->id = shared_->next_id++;
+        const auto count = shared_->slots.size();
+        if (count >= 32 && state->id % std::bit_floor(count) == 0 &&
+            std::ranges::any_of(shared_->slots, disconnected)) {
+            retired = shared_->slots;
+            purge_disconnected();
+        }
         auto* loop = EventLoop::current();
         shared_->slots.push_back(
             {state,
@@ -284,11 +296,11 @@ private:
 
     std::unique_ptr<SharedState> shared_{std::make_unique<SharedState>()};
 
-    void purge_disconnected() {
-        std::erase_if(shared_->slots, [](const Slot& s) {
-            return !s.state->connected.load(std::memory_order_relaxed);
-        });
+    static bool disconnected(const Slot& slot) {
+        return !slot.state->connected.load(std::memory_order_relaxed);
     }
+
+    void purge_disconnected() { std::erase_if(shared_->slots, disconnected); }
 };
 
 } // namespace nk

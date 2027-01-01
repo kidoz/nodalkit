@@ -37,6 +37,7 @@ struct Breadcrumb::Impl {
     std::vector<std::string> segments;
     std::vector<int> overflow_map;
     std::shared_ptr<ContextMenu> overflow_menu;
+    ScopedConnection overflow_activation;
     Signal<std::size_t> navigate;
     int hovered_index = -1;
     int keyboard_index = -1;
@@ -57,13 +58,14 @@ Breadcrumb::Breadcrumb() : impl_(std::make_unique<Impl>()) {
     accessible.set_name("Breadcrumb");
     impl_->overflow_menu = ContextMenu::create();
     append_child(impl_->overflow_menu);
-    (void)impl_->overflow_menu->on_item_activated().connect([this](int index) {
-        if (index < 0 || std::cmp_greater_equal(index, impl_->overflow_map.size())) {
-            return;
-        }
-        activate_segment(
-            static_cast<std::size_t>(impl_->overflow_map[static_cast<std::size_t>(index)]));
-    });
+    impl_->overflow_activation =
+        ScopedConnection(impl_->overflow_menu->on_item_activated().connect([this](int index) {
+            if (index < 0 || std::cmp_greater_equal(index, impl_->overflow_map.size())) {
+                return;
+            }
+            activate_segment(
+                static_cast<std::size_t>(impl_->overflow_map[static_cast<std::size_t>(index)]));
+        }));
 }
 
 Breadcrumb::~Breadcrumb() = default;
