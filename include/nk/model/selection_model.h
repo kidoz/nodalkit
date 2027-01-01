@@ -4,10 +4,13 @@
 /// @brief Selection tracking for item views.
 
 #include <cstddef>
+#include <memory>
 #include <nk/foundation/signal.h>
 #include <set>
 
 namespace nk {
+
+class AbstractListModel;
 
 /// Selection behavior mode.
 enum class SelectionMode {
@@ -16,7 +19,10 @@ enum class SelectionMode {
     Multiple, ///< Multiple items can be selected.
 };
 
-/// Tracks which rows are selected in an item view.
+/// Tracks which rows are selected in an item view. ListView, GridView and
+/// DataTable share one subscription per model and selection. Insertions and
+/// removals shift surviving source indices. A full reset clears the selection.
+/// Share a selection only between views of the same source model.
 class SelectionModel {
 public:
     explicit SelectionModel(SelectionMode mode = SelectionMode::Single);
@@ -57,6 +63,12 @@ public:
     Signal<std::size_t>& on_current_changed();
 
 private:
+    friend class ListView;
+    friend class GridView;
+    friend class DataTable;
+    struct RowBinding;
+    static std::shared_ptr<RowBinding> track_rows(const std::shared_ptr<SelectionModel>& selection,
+                                                  const std::shared_ptr<AbstractListModel>& model);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

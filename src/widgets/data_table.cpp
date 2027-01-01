@@ -1,3 +1,5 @@
+#include "../model/row_tracking.h"
+
 #include <algorithm>
 #include <cmath>
 #include <nk/accessibility/role.h>
@@ -11,16 +13,11 @@
 #include <nk/widgets/data_table.h>
 #include <nk/widgets/text_field.h>
 #include <numeric>
-#include <set>
 #include <sstream>
 
 namespace nk {
 
 namespace {
-
-std::size_t invalid_row() {
-    return static_cast<std::size_t>(-1);
-}
 
 FontDescriptor table_font(float size = 13.0F, FontWeight weight = FontWeight::Regular) {
     return FontDescriptor{
@@ -123,21 +120,6 @@ void clamp_horizontal_scroll_offset(float& scroll_offset,
         std::clamp(scroll_offset, 0.0F, max_horizontal_scroll_offset(columns, viewport_width));
 }
 
-std::size_t current_source_row(const SelectionModel* selection) {
-    if (!selection) {
-        return invalid_row();
-    }
-    const auto current = selection->current_row();
-    if (current != invalid_row()) {
-        return current;
-    }
-    const auto& selected = selection->selected_rows();
-    if (!selected.empty()) {
-        return *selected.begin();
-    }
-    return invalid_row();
-}
-
 int view_row_at_point(const AbstractListModel* display_model,
                       float row_height,
                       float scroll_offset,
@@ -215,8 +197,8 @@ std::string table_accessible_description(const AbstractListModel* model,
                                          const SelectionModel* selection) {
     std::ostringstream stream;
     stream << (model ? model->row_count() : 0) << " rows, " << columns.size() << " columns";
-    const auto current = current_source_row(selection);
-    if (current != invalid_row()) {
+    const auto current = detail::current_row(selection);
+    if (model && current < model->row_count()) {
         stream << ", current row " << (current + 1);
     }
     if (selection && !selection->selected_rows().empty()) {
@@ -274,6 +256,7 @@ struct DataTable::Impl {
     std::shared_ptr<SortListModel> display_model = std::make_shared<SortListModel>();
     std::size_t display_row_count = 0;
     std::shared_ptr<SelectionModel> selection;
+    std::shared_ptr<SelectionModel::RowBinding> row_binding;
     std::vector<DataTableColumn> columns;
     float row_height = 28.0F;
     float header_height = 30.0F;
@@ -283,7 +266,7 @@ struct DataTable::Impl {
     float scroll_offset = 0.0F;
     float horizontal_scroll_offset = 0.0F;
     bool resizing_column = false;
-    std::size_t resize_column = invalid_row();
+    std::size_t resize_column = detail::NoRow;
     float resize_start_x = 0.0F;
     float resize_start_width = 0.0F;
     std::optional<std::size_t> sort_column;
@@ -292,8 +275,6 @@ struct DataTable::Impl {
     ScopedConnection model_reset;
     ScopedConnection selection_changed;
     ScopedConnection current_changed;
-    std::set<std::size_t> last_selected_rows;
-    std::size_t last_current_row = invalid_row();
 };
 
 std::shared_ptr<DataTable> DataTable::create() {
@@ -513,6 +494,7 @@ void DataTable::set_model(std::shared_ptr<AbstractListModel> model) {
     cancel_edit();
     impl_->pending_reveal.reset();
     impl_->model = std::move(model);
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     impl_->display_model->set_source_model(impl_->model);
     reconnect_model();
     clamp_scroll_offset(
@@ -535,15 +517,13 @@ void DataTable::set_selection_model(std::shared_ptr<SelectionModel> model) {
     impl_->selection = std::move(model);
     impl_->selection_changed.disconnect();
     impl_->current_changed.disconnect();
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     if (impl_->selection) {
         impl_->selection_changed = ScopedConnection(
             impl_->selection->on_selection_changed().connect([this] { queue_selection_redraw(); }));
         impl_->current_changed = ScopedConnection(impl_->selection->on_current_changed().connect(
             [this](std::size_t) { queue_selection_redraw(); }));
     }
-    impl_->last_selected_rows =
-        impl_->selection ? impl_->selection->selected_rows() : std::set<std::size_t>{};
-    impl_->last_current_row = current_source_row(impl_->selection.get());
     sync_accessible_summary();
     queue_redraw();
 }
@@ -763,7 +743,7 @@ bool DataTable::handle_mouse_event(const MouseEvent& event) {
 
     if (event.type == MouseEvent::Type::Release && impl_->resizing_column) {
         impl_->resizing_column = false;
-        impl_->resize_column = invalid_row();
+        impl_->resize_column = detail::NoRow;
         return true;
     }
 
@@ -847,11 +827,14 @@ bool DataTable::handle_key_event(const KeyEvent& event) {
     };
 
     const auto row_count = impl_->display_model->row_count();
-    std::size_t current_view_row = 0;
-    if (const auto current_source = current_source_row(impl_->selection.get());
-        current_source != invalid_row()) {
-        current_view_row = view_row_for_source_row(current_source).value_or(0);
+    const auto current_source = detail::current_row(impl_->selection.get());
+    const auto current_view =
+        current_source == detail::NoRow ? std::nullopt : view_row_for_source_row(current_source);
+    if (!current_view && impl_->selection &&
+        (event.key == KeyCode::Return || event.key == KeyCode::Space)) {
+        return false;
     }
+    const auto current_view_row = current_view.value_or(0);
 
     switch (event.key) {
     case KeyCode::F2:
@@ -1126,9 +1109,6 @@ void DataTable::rebuild_sort() {
 }
 
 void DataTable::queue_selection_redraw() {
-    impl_->last_selected_rows =
-        impl_->selection ? impl_->selection->selected_rows() : std::set<std::size_t>{};
-    impl_->last_current_row = current_source_row(impl_->selection.get());
     sync_accessible_summary();
     queue_redraw();
 }
@@ -1137,8 +1117,8 @@ void DataTable::sync_accessible_summary() {
     auto& accessible = ensure_accessible();
     accessible.set_description(
         table_accessible_description(impl_->model.get(), impl_->columns, impl_->selection.get()));
-    const auto current = current_source_row(impl_->selection.get());
-    if (impl_->model && current != invalid_row() && current < impl_->model->row_count()) {
+    const auto current = detail::current_row(impl_->selection.get());
+    if (impl_->model && current != detail::NoRow && current < impl_->model->row_count()) {
         std::ostringstream value;
         value << "Row " << (current + 1);
         for (const auto& column : impl_->columns) {

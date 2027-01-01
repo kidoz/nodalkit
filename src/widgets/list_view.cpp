@@ -1,3 +1,5 @@
+#include "../model/row_tracking.h"
+
 #include <algorithm>
 #include <cmath>
 #include <nk/accessibility/accessible.h>
@@ -28,6 +30,7 @@ FontDescriptor list_font() {
 struct ListView::Impl {
     std::shared_ptr<AbstractListModel> model;
     std::shared_ptr<SelectionModel> selection;
+    std::shared_ptr<SelectionModel::RowBinding> row_binding;
     ItemFactory factory;
     std::vector<std::pair<std::size_t, std::shared_ptr<Widget>>> visible_items;
     float row_height = 24.0F;
@@ -114,25 +117,6 @@ void clamp_scroll_offset(float& scroll_offset,
         std::clamp(scroll_offset, 0.0F, max_scroll_offset(model, row_height, viewport_height));
 }
 
-std::size_t invalid_row() {
-    return static_cast<std::size_t>(-1);
-}
-
-std::size_t current_row_index(const SelectionModel* selection) {
-    if (!selection) {
-        return invalid_row();
-    }
-    const auto current = selection->current_row();
-    if (current != invalid_row()) {
-        return current;
-    }
-    const auto& selected = selection->selected_rows();
-    if (!selected.empty()) {
-        return *selected.begin();
-    }
-    return invalid_row();
-}
-
 int row_at_point(const AbstractListModel* model,
                  float row_height,
                  float scroll_offset,
@@ -160,7 +144,7 @@ ListView::ListView() : impl_(std::make_unique<Impl>()) {
     accessible.set_role(AccessibleRole::List);
     accessible.set_name("List view");
     accessible.add_action(AccessibleAction::Activate, [this] {
-        const auto row = current_row_index(impl_->selection.get());
+        const auto row = detail::current_row(impl_->selection.get());
         if (!impl_->model || row >= impl_->model->row_count()) {
             return false;
         }
@@ -175,6 +159,7 @@ ListView::~ListView() = default;
 void ListView::set_model(std::shared_ptr<AbstractListModel> model) {
     (void)clear_visible_items();
     impl_->model = std::move(model);
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     impl_->rows_inserted.disconnect();
     impl_->rows_removed.disconnect();
     impl_->data_changed.disconnect();
@@ -199,7 +184,7 @@ void ListView::set_model(std::shared_ptr<AbstractListModel> model) {
         impl_->scroll_offset, impl_->model.get(), impl_->row_height, list_inner_rect(*this).height);
     impl_->last_selected_rows =
         impl_->selection ? impl_->selection->selected_rows() : std::set<std::size_t>{};
-    impl_->last_current_row = current_row_index(impl_->selection.get());
+    impl_->last_current_row = detail::current_row(impl_->selection.get());
     sync_accessible_summary();
     queue_layout();
     queue_redraw();
@@ -213,6 +198,7 @@ void ListView::set_selection_model(std::shared_ptr<SelectionModel> model) {
     impl_->selection = std::move(model);
     impl_->selection_changed.disconnect();
     impl_->current_changed.disconnect();
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     if (impl_->selection) {
         impl_->selection_changed = ScopedConnection(
             impl_->selection->on_selection_changed().connect([this] { queue_selection_redraw(); }));
@@ -221,7 +207,7 @@ void ListView::set_selection_model(std::shared_ptr<SelectionModel> model) {
     }
     impl_->last_selected_rows =
         impl_->selection ? impl_->selection->selected_rows() : std::set<std::size_t>{};
-    impl_->last_current_row = current_row_index(impl_->selection.get());
+    impl_->last_current_row = detail::current_row(impl_->selection.get());
     sync_accessible_summary();
     queue_redraw();
 }
@@ -345,8 +331,11 @@ bool ListView::handle_key_event(const KeyEvent& event) {
     };
 
     const auto row_count = impl_->model->row_count();
-    std::size_t current = current_row_index(impl_->selection.get());
-    if (current == invalid_row()) {
+    std::size_t current = detail::current_row(impl_->selection.get());
+    if (current >= row_count) {
+        if (event.key == KeyCode::Return || event.key == KeyCode::Space) {
+            return false;
+        }
         current = 0;
     }
 
@@ -639,7 +628,7 @@ void ListView::queue_row_redraw(std::size_t row) {
 void ListView::sync_accessible_summary() {
     auto& accessible = ensure_accessible();
     const auto count = impl_->model ? impl_->model->row_count() : 0;
-    const auto row = current_row_index(impl_->selection.get());
+    const auto row = detail::current_row(impl_->selection.get());
     std::ostringstream description;
     description << count << (count == 1 ? " item, " : " items, ")
                 << (impl_->selection ? impl_->selection->selected_rows().size() : 0) << " selected";
@@ -661,11 +650,11 @@ void ListView::queue_selection_redraw() {
         const auto& selected_rows = impl_->selection->selected_rows();
         affected_rows.insert(selected_rows.begin(), selected_rows.end());
     }
-    if (impl_->last_current_row != invalid_row()) {
+    if (impl_->last_current_row != detail::NoRow) {
         affected_rows.insert(impl_->last_current_row);
     }
-    const auto current_row = current_row_index(impl_->selection.get());
-    if (current_row != invalid_row()) {
+    const auto current_row = detail::current_row(impl_->selection.get());
+    if (current_row != detail::NoRow) {
         affected_rows.insert(current_row);
     }
 

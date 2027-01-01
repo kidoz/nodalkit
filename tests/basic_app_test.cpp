@@ -57,6 +57,7 @@
 #include <nk/widgets/text_field.h>
 #include <nk/widgets/tree_view.h>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -5534,6 +5535,61 @@ TEST_CASE("TreeView exposes accessibility details and actions", "[app][tree]") {
     REQUIRE(tree->accessible()->description().find("0 visible rows, empty") !=
             std::string_view::npos);
     REQUIRE(tree->accessible()->value().empty());
+}
+
+TEST_CASE("Shared source selection shifts once and cannot activate removed rows", "[app][list]") {
+    auto model = std::make_shared<nk::StringListModel>(std::vector<std::string>{"A", "B", "C"});
+    auto selection = std::make_shared<nk::SelectionModel>(nk::SelectionMode::Multiple);
+    auto list = nk::ListView::create();
+    auto grid = nk::GridView::create();
+    auto table = nk::DataTable::create();
+    list->set_model(model);
+    list->set_selection_model(selection);
+    grid->set_selection_model(selection);
+    grid->set_model(model);
+    table->set_model(model);
+    table->set_selection_model(selection);
+
+    selection->select(0);
+    selection->select(2);
+    selection->set_current_row(2);
+    int changes = 0;
+    (void)selection->on_current_changed().connect([&](std::size_t) { ++changes; });
+    model->insert(1, "X");
+    CHECK(selection->current_row() == 3);
+    CHECK(selection->selected_rows() == std::set<std::size_t>{0, 3});
+    list->set_model(nullptr);
+    model->remove(0);
+    CHECK(selection->current_row() == 2);
+    CHECK(selection->selected_rows() == std::set<std::size_t>{2});
+    list->set_model(model);
+    model->remove(2);
+    CHECK(changes == 3);
+    CHECK(selection->selected_rows().empty());
+    CHECK(selection->current_row() == static_cast<std::size_t>(-1));
+
+    int activations = 0;
+    (void)list->on_row_activated().connect([&](std::size_t) { ++activations; });
+    (void)grid->on_item_activated().connect([&](std::size_t) { ++activations; });
+    (void)table->on_row_activated().connect([&](std::size_t) { ++activations; });
+    for (auto key : {nk::KeyCode::Return, nk::KeyCode::Space}) {
+        const nk::KeyEvent press{.type = nk::KeyEvent::Type::Press, .key = key};
+        CHECK_FALSE(list->handle_key_event(press));
+        CHECK_FALSE(grid->handle_key_event(press));
+        CHECK_FALSE(table->handle_key_event(press));
+    }
+    selection->set_current_row(1);
+    grid->set_selection_model(nullptr);
+    table->set_selection_model(nullptr);
+    list->set_model(std::make_shared<nk::StringListModel>(std::vector<std::string>{"Only"}));
+    CHECK(selection->current_row() == static_cast<std::size_t>(-1));
+    selection->set_current_row(9);
+    CHECK_FALSE(
+        list->handle_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Return}));
+    selection->set_current_row(0);
+    model->insert(0, "Detached");
+    CHECK(selection->current_row() == 0);
+    CHECK(activations == 0);
 }
 
 TEST_CASE("GridView mouse selects and activates items", "[app][grid]") {

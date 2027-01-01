@@ -1,3 +1,5 @@
+#include "../model/row_tracking.h"
+
 #include <algorithm>
 #include <cmath>
 #include <nk/accessibility/accessible.h>
@@ -15,10 +17,6 @@
 namespace nk {
 
 namespace {
-
-std::size_t invalid_row() {
-    return static_cast<std::size_t>(-1);
-}
 
 FontDescriptor grid_font() {
     return FontDescriptor{
@@ -116,21 +114,6 @@ void clamp_scroll_offset(float& scroll_offset,
         max_scroll_offset(model, cell_width, cell_height, gap, viewport_width, viewport_height));
 }
 
-std::size_t current_model_row(const SelectionModel* selection) {
-    if (!selection) {
-        return invalid_row();
-    }
-    const auto current = selection->current_row();
-    if (current != invalid_row()) {
-        return current;
-    }
-    const auto& selected = selection->selected_rows();
-    if (!selected.empty()) {
-        return *selected.begin();
-    }
-    return invalid_row();
-}
-
 Rect cell_rect_for_row(std::size_t row,
                        std::size_t columns,
                        Rect content,
@@ -197,8 +180,8 @@ std::string grid_accessible_description(const AbstractListModel* model,
         return stream.str();
     }
 
-    const auto current = current_model_row(selection);
-    if (current != invalid_row() && current < items) {
+    const auto current = detail::current_row(selection);
+    if (current != detail::NoRow && current < items) {
         stream << ", current item " << (current + 1) << " of " << items;
         stream << ", " << model->display_text(current);
     } else {
@@ -214,8 +197,8 @@ std::string grid_accessible_value(const AbstractListModel* model, const Selectio
     if (!model) {
         return {};
     }
-    const auto current = current_model_row(selection);
-    if (current == invalid_row() || current >= model->row_count()) {
+    const auto current = detail::current_row(selection);
+    if (current == detail::NoRow || current >= model->row_count()) {
         return {};
     }
     std::ostringstream stream;
@@ -229,11 +212,12 @@ std::string grid_accessible_value(const AbstractListModel* model, const Selectio
 struct GridView::Impl {
     std::shared_ptr<AbstractListModel> model;
     std::shared_ptr<SelectionModel> selection;
+    std::shared_ptr<SelectionModel::RowBinding> row_binding;
     float cell_width = 92.0F;
     float cell_height = 72.0F;
     float gap = 8.0F;
     float scroll_offset = 0.0F;
-    std::size_t hovered_row = invalid_row();
+    std::size_t hovered_row = detail::NoRow;
     Signal<std::size_t> item_activated;
     ScopedConnection rows_inserted;
     ScopedConnection rows_removed;
@@ -254,7 +238,7 @@ GridView::GridView() : impl_(std::make_unique<Impl>()) {
     accessible.set_name("Grid view");
     accessible.add_action(AccessibleAction::Activate, [this] {
         const auto current = current_item();
-        if (current == invalid_row()) {
+        if (current == detail::NoRow) {
             return false;
         }
         impl_->item_activated.emit(current);
@@ -271,6 +255,7 @@ void GridView::set_model(std::shared_ptr<AbstractListModel> model) {
         return;
     }
     impl_->model = std::move(model);
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     reconnect_model();
     const auto content = grid_content_rect(
         *this, impl_->model.get(), impl_->cell_width, impl_->cell_height, impl_->gap);
@@ -282,7 +267,7 @@ void GridView::set_model(std::shared_ptr<AbstractListModel> model) {
                         content.width,
                         content.height);
     if (!impl_->model || impl_->hovered_row >= impl_->model->row_count()) {
-        impl_->hovered_row = invalid_row();
+        impl_->hovered_row = detail::NoRow;
     }
     sync_accessible_summary();
     queue_layout();
@@ -297,6 +282,7 @@ void GridView::set_selection_model(std::shared_ptr<SelectionModel> model) {
     impl_->selection = std::move(model);
     impl_->selection_changed.disconnect();
     impl_->current_changed.disconnect();
+    impl_->row_binding = SelectionModel::track_rows(impl_->selection, impl_->model);
     if (impl_->selection) {
         impl_->selection_changed = ScopedConnection(
             impl_->selection->on_selection_changed().connect([this] { queue_selection_redraw(); }));
@@ -451,7 +437,7 @@ bool GridView::handle_mouse_event(const MouseEvent& event) {
                                       impl_->scroll_offset,
                                       content,
                                       {event.x, event.y});
-        const auto hovered = row >= 0 ? static_cast<std::size_t>(row) : invalid_row();
+        const auto hovered = row >= 0 ? static_cast<std::size_t>(row) : detail::NoRow;
         if (hovered != impl_->hovered_row) {
             impl_->hovered_row = hovered;
             queue_redraw();
@@ -460,8 +446,8 @@ bool GridView::handle_mouse_event(const MouseEvent& event) {
     }
 
     if (event.type == MouseEvent::Type::Leave) {
-        if (impl_->hovered_row != invalid_row()) {
-            impl_->hovered_row = invalid_row();
+        if (impl_->hovered_row != detail::NoRow) {
+            impl_->hovered_row = detail::NoRow;
             queue_redraw();
         }
         return false;
@@ -480,7 +466,10 @@ bool GridView::handle_key_event(const KeyEvent& event) {
     const auto columns = column_count_for_width(content.width, impl_->cell_width, impl_->gap);
     const auto row_count = impl_->model->row_count();
     std::size_t current = current_item();
-    if (current == invalid_row()) {
+    if (current == detail::NoRow) {
+        if (event.key == KeyCode::Return || event.key == KeyCode::Space) {
+            return false;
+        }
         current = 0;
     }
 
@@ -688,7 +677,7 @@ void GridView::reconnect_model() {
                             content.width,
                             content.height);
         if (impl_->hovered_row >= impl_->model->row_count()) {
-            impl_->hovered_row = invalid_row();
+            impl_->hovered_row = detail::NoRow;
         }
         sync_accessible_summary();
         queue_layout();
@@ -758,14 +747,11 @@ void GridView::ensure_item_visible(std::size_t row) {
 }
 
 std::size_t GridView::current_item() const {
-    const auto current = current_model_row(impl_->selection.get());
+    const auto current = detail::current_row(impl_->selection.get());
     if (impl_->model && current < impl_->model->row_count()) {
         return current;
     }
-    if (impl_->model && impl_->model->row_count() > 0) {
-        return 0;
-    }
-    return invalid_row();
+    return detail::NoRow;
 }
 
 } // namespace nk

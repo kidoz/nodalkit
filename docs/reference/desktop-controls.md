@@ -44,6 +44,14 @@ to edit. Enter commits. Tab and Shift+Tab commit and move between editable cells
 in display order. Escape and loss of focus discard the draft. An external model
 reset cancels the editor so it cannot write to a different source row.
 
+### Shared row selection
+
+`ListView`, `GridView`, and `DataTable` can share a `SelectionModel` when they
+use the same source model. Inserting or removing rows shifts the current and
+selected indices once across all views. Removing the current row clears its
+index. A full model reset clears the current row and selection. Applications
+that need to restore selection across resets should keep stable item IDs.
+
 ### Property inspector and docking
 
 [PropertyGrid](../../include/nk/widgets/property_grid.h) groups properties by

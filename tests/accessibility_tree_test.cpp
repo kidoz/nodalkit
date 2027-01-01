@@ -600,6 +600,9 @@ TEST_CASE("List accessibility follows current items, model changes and activatio
     CHECK(activated == 1);
     model->append("Charlie");
     CHECK(tree.info(id)->value == "Bravo, item 2 of 3");
+    model->remove(1);
+    CHECK(tree.info(id)->value.empty());
+    CHECK_FALSE(tree.perform(id, nk::AccessibleAction::Activate));
     model->clear();
     CHECK(tree.info(id)->value.empty());
     CHECK_FALSE(tree.perform(id, nk::AccessibleAction::Activate));
