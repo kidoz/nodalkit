@@ -68,7 +68,7 @@ bool PropertyGrid::add_property(PropertySpec spec) {
             auto& current = self->impl_->fields.at(key).spec.value;
             if (current != value) {
                 current = value;
-                self->impl_->changed.emit(key, std::move(value));
+                self->impl_->changed.emit(key, value);
             }
         }
     };
@@ -143,7 +143,7 @@ bool PropertyGrid::set_value(std::string_view key, PropertyValue value) {
         const auto alive = shared_from_this();
         it->second.spec.value = value;
         it->second.update(value);
-        impl_->changed.emit(it->first, std::move(value));
+        impl_->changed.emit(it->first, value);
     }
     return true;
 }
