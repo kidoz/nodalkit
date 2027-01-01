@@ -115,6 +115,7 @@ void ToolbarView::add_top_bar(std::shared_ptr<Widget> bar) {
         std::find(impl_->top_bars.begin(), impl_->top_bars.end(), bar) != impl_->top_bars.end()) {
         return;
     }
+    validate_child(bar);
     impl_->top_bars.push_back(bar);
     insert_child((impl_->content != nullptr ? 2U : 1U) + impl_->top_bars.size() - 1U,
                  std::move(bar));
@@ -126,6 +127,7 @@ void ToolbarView::add_bottom_bar(std::shared_ptr<Widget> bar) {
                               impl_->bottom_bars.end()) {
         return;
     }
+    validate_child(bar);
     impl_->bottom_bars.push_back(bar);
     append_child(std::move(bar));
     queue_layout();

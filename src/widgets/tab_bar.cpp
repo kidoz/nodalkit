@@ -253,14 +253,11 @@ void TabBar::set_tab_page(std::size_t index, std::shared_ptr<Widget> page) {
     if (tab.page == page) {
         return;
     }
-    if (tab.page != nullptr) {
-        remove_child(*tab.page);
-    }
-    tab.page = std::move(page);
-    if (tab.page != nullptr) {
-        const auto count = children().size();
-        insert_child(count == 0 ? 0 : count - 1, tab.page);
-        tab.page->set_visible(static_cast<int>(index) == impl_->selected_index);
+    // Keep the overflow menu last. Host callbacks can move or remove tabs.
+    const auto count = children().size();
+    replace_child(tab.page, page, count == 0 ? 0 : count - 1);
+    if (page && index < impl_->tabs.size() && impl_->tabs[index].page == page) {
+        page->set_visible(static_cast<int>(index) == impl_->selected_index);
     }
     queue_layout();
     queue_redraw();

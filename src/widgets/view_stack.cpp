@@ -7,16 +7,6 @@
 
 namespace nk {
 
-namespace {
-
-void require_page(const std::shared_ptr<Widget>& page) {
-    if (page == nullptr) {
-        throw std::invalid_argument("ViewStack page must not be null");
-    }
-}
-
-} // namespace
-
 struct ViewStack::Impl {
     struct Page {
         std::string title;
@@ -49,7 +39,7 @@ void ViewStack::append(std::shared_ptr<Widget> page, std::string title) {
 }
 
 void ViewStack::insert(std::size_t index, std::shared_ptr<Widget> page, std::string title) {
-    require_page(page);
+    validate_child(page);
     if (index > impl_->pages.size()) {
         throw std::out_of_range("ViewStack::insert: index out of range");
     }

@@ -392,6 +392,9 @@ protected:
     /// Throw std::invalid_argument if this widget already belongs to a parent or window.
     void require_detached() const;
 
+    /// Check ownership and cycles before changing a container's own state.
+    void validate_child(const std::shared_ptr<Widget>& child) const;
+
     /// Container widgets call these to manage children.
     void append_child(std::shared_ptr<Widget> child);
     void insert_child(std::size_t index, std::shared_ptr<Widget> child);
@@ -410,8 +413,6 @@ protected:
 private:
     friend class Window;
     friend class WindowInspector;
-
-    void validate_child(const std::shared_ptr<Widget>& child) const;
 
     [[nodiscard]] std::vector<std::size_t> debug_tree_path() const;
     [[nodiscard]] std::string debug_snapshot_label() const;

@@ -1,20 +1,9 @@
 #include <nk/widgets/headerbar.h>
 #include <nk/widgets/navigation_stack.h>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace nk {
-
-namespace {
-
-void require_page(const std::shared_ptr<Widget>& page) {
-    if (page == nullptr) {
-        throw std::invalid_argument("NavigationStack page must not be null");
-    }
-}
-
-} // namespace
 
 struct NavigationStack::Impl {
     struct Page {
@@ -42,7 +31,7 @@ NavigationStack::NavigationStack() : impl_(std::make_unique<Impl>()) {
 NavigationStack::~NavigationStack() = default;
 
 void NavigationStack::set_root(std::shared_ptr<Widget> page, std::string title) {
-    require_page(page);
+    validate_child(page);
     discard_to(0);
     impl_->pages.push_back({std::move(title), std::move(page)});
     append_child(impl_->pages.back().content);
@@ -50,7 +39,7 @@ void NavigationStack::set_root(std::shared_ptr<Widget> page, std::string title) 
 }
 
 void NavigationStack::push(std::shared_ptr<Widget> page, std::string title) {
-    require_page(page);
+    validate_child(page);
     if (!impl_->pages.empty()) {
         impl_->pages.back().content->set_visible(false);
     }

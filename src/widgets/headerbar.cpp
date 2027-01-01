@@ -496,6 +496,7 @@ void Headerbar::add_leading(std::shared_ptr<Widget> item) {
     if (item == nullptr) {
         return;
     }
+    validate_child(item);
     impl_->leading.push_back(item);
     insert_child(impl_->leading.size(), std::move(item));
 }
@@ -504,6 +505,7 @@ void Headerbar::add_trailing(std::shared_ptr<Widget> item) {
     if (item == nullptr) {
         return;
     }
+    validate_child(item);
     impl_->trailing.push_back(item);
     insert_child(impl_->leading.size() + impl_->trailing.size(), std::move(item));
 }

@@ -653,6 +653,7 @@ void PreferencesGroup::add(std::shared_ptr<PreferencesRow> row) {
         std::find(impl_->rows.begin(), impl_->rows.end(), row) != impl_->rows.end()) {
         return;
     }
+    validate_child(row);
     impl_->rows.push_back(row);
     append_child(std::move(row));
     queue_layout();
@@ -781,6 +782,7 @@ void PreferencesPage::add(std::shared_ptr<PreferencesGroup> group) {
         std::find(impl_->groups.begin(), impl_->groups.end(), group) != impl_->groups.end()) {
         return;
     }
+    validate_child(group);
     impl_->groups.push_back(group);
     append_child(std::move(group));
     queue_layout();

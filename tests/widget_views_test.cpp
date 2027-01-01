@@ -1423,6 +1423,62 @@ TEST_CASE("NavigationStack pushes pages and drives the header bar back button",
     CHECK_FALSE(bar->shows_back_button());
 }
 
+TEST_CASE("Rejected ownership changes leave containers and foreign pages intact", "[widgets]") {
+    auto owner = nk::Box::create();
+    auto foreign = nk::Label::create("Foreign");
+    owner->append(foreign);
+    auto root = nk::Button::create("Root");
+    auto stack = nk::NavigationStack::create();
+    stack->set_root(root, "Root");
+    nk::Window window;
+    window.set_child(stack);
+    root->grab_focus();
+    CHECK_THROWS_AS(stack->push(foreign, "Foreign"), std::invalid_argument);
+    CHECK_THROWS_AS(stack->set_root(foreign, "Foreign"), std::invalid_argument);
+    CHECK(stack->depth() == 1);
+    CHECK(stack->current() == root.get());
+    CHECK(root->is_visible());
+    CHECK(nk::has_flag(root->state_flags(), nk::StateFlags::Focused));
+    stack->pop();
+
+    auto views = nk::ViewStack::create();
+    owner->append(views);
+    CHECK_THROWS_AS(views->append(foreign, "Foreign"), std::invalid_argument);
+    CHECK_THROWS_AS(views->append(owner, "Ancestor"), std::invalid_argument);
+    CHECK_THROWS_AS(views->append(stack, "Window root"), std::invalid_argument);
+    CHECK(views->page_count() == 0);
+    CHECK(views->children().empty());
+    auto tabs = nk::TabBar::create();
+    tabs->append_tab("Original");
+    auto original = nk::Label::create("Original");
+    tabs->set_tab_page(0, original);
+    CHECK_THROWS_AS(tabs->set_tab_page(0, foreign), std::invalid_argument);
+    CHECK(tabs->tab_page(0) == original.get());
+    CHECK(original->parent() == tabs.get());
+    CHECK(original->is_visible());
+
+    auto header = nk::Headerbar::create();
+    CHECK_THROWS_AS(header->add_leading(foreign), std::invalid_argument);
+    CHECK_THROWS_AS(header->add_trailing(foreign), std::invalid_argument);
+    auto bars = nk::ToolbarView::create();
+    CHECK_THROWS_AS(bars->add_top_bar(foreign), std::invalid_argument);
+    CHECK_THROWS_AS(bars->add_bottom_bar(foreign), std::invalid_argument);
+    CHECK(bars->top_bars().empty());
+    CHECK(bars->bottom_bars().empty());
+    CHECK(foreign->parent() == owner.get());
+    CHECK(foreign->is_visible());
+
+    auto group = nk::PreferencesGroup::create();
+    auto page = nk::PreferencesPage::create();
+    auto row = nk::PreferencesRow::create("Row");
+    owner->append(row);
+    owner->append(group);
+    CHECK_THROWS_AS(group->add(row), std::invalid_argument);
+    CHECK_THROWS_AS(page->add(group), std::invalid_argument);
+    CHECK(group->rows().empty());
+    CHECK(page->groups().empty());
+}
+
 TEST_CASE("ViewStack shows one page and follows a segmented control", "[widgets][view_stack]") {
     auto stack = nk::ViewStack::create();
     auto inbox = nk::Label::create("Inbox");
