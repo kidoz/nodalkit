@@ -52,6 +52,7 @@ in [CHANGELOG.md](../CHANGELOG.md).
 Understanding-oriented discussion of design and trade-offs.
 
 - [Application architecture](explanation/application-architecture.md)
+- [Priorities for NodalKit 0.10.0](explanation/roadmap-0.10.md)
 - [Toolkit boundaries](explanation/toolkit-boundaries.md)
 - [Mixing C++ standards in one process](explanation/mixing-cpp-standards.md)
 
