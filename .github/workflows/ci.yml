@@ -138,6 +138,9 @@ jobs:
           tools/atspi_live_check.sh ./build-${{ matrix.os }}-debug/examples/accessibility_probe "NodalKit Accessibility Probe"
       - name: Install
         run: meson install -C build-${{ matrix.os }}-${{ matrix.buildtype }}
+      - name: Meson subproject smoke
+        if: matrix.buildtype == 'debug'
+        run: python3 tests/subproject_smoke/run.py
       - name: Install smoke
         env:
           PKG_CONFIG_PATH: ${{ github.workspace }}/.local/lib/pkgconfig
@@ -260,6 +263,12 @@ jobs:
         run: meson setup build --buildtype=${{ matrix.buildtype }} --prefix="$PWD/.local" --libdir=lib
       - name: Build
         run: meson compile -C build
+      - name: Meson subproject smoke
+        if: matrix.arch == 'x64' && matrix.buildtype == 'debug'
+        env:
+          CC: clang
+          CXX: clang++
+        run: python tests/subproject_smoke/run.py
       - name: Verify Vulkan-disabled applications have no Vulkan dependency
         if: matrix.arch == 'x64'
         shell: pwsh
