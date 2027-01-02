@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import difflib
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tempfile
@@ -12,6 +13,39 @@ import tempfile
 
 def pkg_config(option):
     return subprocess.check_output(["pkg-config", option, "nodalkit"], text=True).strip()
+
+
+def vtables(include, audit, output):
+    # The release audit takes virtual member addresses. This makes Clang emit
+    # the complete tables, including inherited and protected slots. Compare
+    # both header sets with the same compiler, ignoring unordered override maps.
+    dump = subprocess.check_output([
+        os.environ.get("CLANGXX", "clang++"), "-std=c++20", "-I", include,
+        "-Xclang", "-fdump-vtable-layouts", "-c", audit, "-o", output,
+    ], text=True)
+    tables = {}
+    for match in re.finditer(r"^Vtable for '(nk::[^']+)' \((\d+) entries\)\.\n(.*?)(?:\n\n|\Z)",
+                             dump, re.M | re.S):
+        name, count, body = match.groups()
+        if len(re.findall(r"^\s*\d+ \|", body, re.M)) != int(count) or name in tables:
+            raise SystemExit(f"Unexpected Clang vtable record for {name}")
+        tables[name] = body.splitlines(keepends=True)
+    required = {"nk::Widget", "nk::LayoutManager", "nk::AbstractListModel", "nk::Renderer",
+                "nk::TextField", "nk::PlatformBackend"}
+    missing = required - tables.keys()
+    if missing:
+        raise SystemExit("Missing Clang vtable records: " + ", ".join(sorted(missing)))
+    return tables
+
+
+def compare_vtables(old, current, audit, temp):
+    before = vtables(old, audit, temp / "release.o")
+    after = vtables(current, audit, temp / "installed.o")
+    for name in sorted(before.keys() | after.keys()):
+        if before.get(name) != after.get(name):
+            raise SystemExit("".join(difflib.unified_diff(
+                before.get(name, []), after.get(name, []), f"release {name}", f"installed {name}")))
+    return len(before)
 
 
 def main():
@@ -65,16 +99,21 @@ def main():
         if layouts[0] != layouts[1]:
             raise SystemExit("".join(difflib.unified_diff(*layouts, "release", "installed")))
 
+        audit_source = baseline / "tests/public_api_audit/main.cpp"
+        table_count = compare_vtables(old, current, audit_source, Path(temp))
+        dispatch_source = Path(__file__).parents[1] / "install_smoke/dispatch.cpp"
+        subprocess.run([build("dispatch", old, dispatch_source)], check=True)
+
         # The consumer sees only the release headers and links the current library.
         consumer = build("consumer", old, baseline / "tests/install_smoke/main.cpp")
         subprocess.run([consumer], check=True)
         # Compiling the previous audit against its own declarations catches
         # lost exports even if a matching entry disappears from today's audit.
-        audit = build("audit", old, baseline / "tests/public_api_audit/main.cpp")
+        audit = build("audit", old, audit_source)
         subprocess.run([audit], check=True)
         fields = sum(".fields " in line for line in layouts[0])
         print(f"Checked {len(installed)} standalone headers, {len(layouts[0]) - fields} layouts, "
-              f"{fields} field groups, release symbol audit and consumer")
+              f"{fields} field groups, {table_count} vtables, dispatch, audit and consumer")
 
 
 if __name__ == "__main__":

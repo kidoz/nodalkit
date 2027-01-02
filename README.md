@@ -55,11 +55,13 @@ follow recent trades and replay a recorded session.
 
 ## Status
 
-**0.11.0** — Early, but real. NodalKit already ships a working widget tree,
+**0.12.0 development build** · [Latest release](https://github.com/kidoz/nodalkit/releases/latest)
+
+NodalKit already ships a working widget tree,
 layout system, signals and properties, menus, dialogs, model/view primitives,
 text shaping, examples, tests, and a built-in diagnostics/inspector stack. The
-API and platform behavior are still unstable, and 0.x should be treated as a
-rapidly changing toolkit rather than a compatibility promise.
+API and platform behavior can change between 0.x minor versions. Rebuild
+applications and plugins together when changing SDK minor versions.
 
 See the [API and binary compatibility reference](docs/reference/api-compatibility.md) and [release notes](CHANGELOG.md).
 

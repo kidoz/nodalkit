@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
+#include <nk/actions/shortcut.h>
 #include <nk/model/abstract_list_model.h>
 #include <nk/model/selection_model.h>
 #include <nk/platform/events.h>
+#include <nk/platform/key_codes.h>
 #include <nk/platform/window.h>
 #include <nk/runtime/event_loop.h>
 #include <nk/widgets/button.h>
@@ -212,6 +214,55 @@ TEST_CASE("Accessibility reports focus, bounds, and hit-test targets", "[accessi
     CHECK(tree.focus(button_id));
     CHECK(tree.focused() == button_id);
     CHECK(tree.info(button_id)->focused);
+}
+
+TEST_CASE("Keyboard traversal and accessibility agree during mixed-script composition",
+          "[accessibility][text][ime][focus]") {
+    nk::Window window({.title = "Search", .width = 400, .height = 200});
+    const auto root = Container::create();
+    const auto field = nk::TextField::create();
+    field->ensure_accessible().set_name("Query");
+    const auto unavailable = nk::Button::create("Unavailable");
+    unavailable->set_sensitive(false);
+    const auto apply = nk::Button::create("Apply");
+    root->append(field);
+    root->append(unavailable);
+    root->append(apply);
+    window.set_child(root);
+    root->allocate({.x = 0, .y = 0, .width = 400, .height = 200});
+    field->allocate({.x = 10, .y = 10, .width = 300, .height = 32});
+    apply->allocate({.x = 10, .y = 60, .width = 100, .height = 32});
+
+    nk::detail::AccessibilityTree tree(window);
+    const auto ids = tree.root_children();
+    REQUIRE(ids.size() == 3);
+    window.dispatch_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Tab});
+    REQUIRE(tree.focused() == ids.front());
+    REQUIRE(tree.info(ids.front())->name == "Query");
+
+    constexpr auto kQuery = "Report \u05e9\u05dc\u05d5\u05dd 42";
+    window.dispatch_text_input_event({.type = nk::TextInputEvent::Type::Commit, .text = kQuery});
+    window.dispatch_text_input_event(
+        {.type = nk::TextInputEvent::Type::Preedit, .text = "\u5019\u88dc"});
+    REQUIRE(window.current_text_input_state().has_value());
+    REQUIRE(window.current_text_input_state()->composing);
+    CHECK(tree.info(ids.front())->value == kQuery);
+
+    window.dispatch_key_event({.type = nk::KeyEvent::Type::Press, .key = nk::KeyCode::Tab});
+    REQUIRE(tree.focused() == ids.back());
+    CHECK(tree.info(ids.back())->name == "Apply");
+    CHECK_FALSE(window.current_text_input_state().has_value());
+    window.dispatch_key_event({
+        .type = nk::KeyEvent::Type::Press,
+        .key = nk::KeyCode::Tab,
+        .modifiers = nk::Modifiers::Shift,
+    });
+    REQUIRE(tree.focused() == ids.front());
+    REQUIRE(window.current_text_input_state().has_value());
+    CHECK_FALSE(window.current_text_input_state()->composing);
+    CHECK(window.current_text_input_state()->text == kQuery);
+    CHECK(tree.info(ids.front())->value == kQuery);
+    CHECK(tree.root_children() == ids);
 }
 
 TEST_CASE("Secure text fields never expose their text as an accessible value",

@@ -6,6 +6,10 @@ on:
         description: Published NodalKit release tag
         required: true
         type: string
+      rollback_tag:
+        description: Optional previous SDK to install, upgrade and restore
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -29,10 +33,16 @@ jobs:
         shell: bash
     env:
       TAG: ${{ inputs.tag }}
+      PREVIOUS: ${{ inputs.rollback_tag }}
       PLATFORM: ${{ matrix.platform }}
     steps:
-      - name: Validate tag
-        run: '[[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-rc[.][1-9][0-9]*)?$ ]]'
+      - name: Validate tags
+        run: |
+          version='^v[0-9]+[.][0-9]+[.][0-9]+(-rc[.][1-9][0-9]*)?$'
+          [[ "$TAG" =~ $version ]]
+          if [[ -n "$PREVIOUS" ]]; then
+            [[ "$PREVIOUS" =~ $version && "$PREVIOUS" != "$TAG" ]]
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: refs/tags/${{ inputs.tag }}
@@ -40,26 +50,48 @@ jobs:
           sparse-checkout: |
             tests/install_smoke
             packaging
-      - name: Download the release archive
+      - name: Check out the previous consumer for rollback
+        if: inputs.rollback_tag != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ inputs.rollback_tag }}
+          path: previous
+          persist-credentials: false
+          sparse-checkout: |
+            tests/install_smoke
+            packaging
+      - name: Download release archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file="nodalkit-${TAG#v}-$PLATFORM.zip"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p "$file" -p "$file.sha256"
+          for tag in "$TAG" "$PREVIOUS"; do
+            if [[ -z "$tag" ]]; then continue; fi
+            file="nodalkit-${tag#v}-$PLATFORM.zip"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "$file" -p "$file.sha256"
+          done
       - name: Verify the checksum and extract
         run: |
           python=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
           echo "SDK_PYTHON=$python" >> "$GITHUB_ENV"
           "$python" - <<'PYTHON'
-          import hashlib, os, zipfile
+          import hashlib, os, re, zipfile
           from pathlib import Path
-          archive = Path(f"nodalkit-{os.environ['TAG'][1:]}-{os.environ['PLATFORM']}.zip")
-          checksum = archive.with_suffix(".zip.sha256").read_text().split()
-          if checksum != [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name]:
-              raise SystemExit("SDK checksum mismatch")
-          with zipfile.ZipFile(archive) as sdk:
-              sdk.extractall("sdk")
+          for tag in filter(None, (os.environ["TAG"], os.environ.get("PREVIOUS"))):
+              version = tag[1:]
+              archive = Path(f"nodalkit-{version}-{os.environ['PLATFORM']}.zip")
+              checksum = archive.with_suffix(".zip.sha256").read_text().split()
+              if checksum != [hashlib.sha256(archive.read_bytes()).hexdigest(), archive.name]:
+                  raise SystemExit(f"SDK checksum mismatch for {tag}")
+              prefix = Path("sdk") / tag
+              with zipfile.ZipFile(archive) as sdk:
+                  sdk.extractall(prefix)
+              header = (prefix / "include/nk_version.h").read_text()
+              parts = version.split("-")[0].split(".")
+              macros = dict(re.findall(r"^#define (NK_VERSION\w*) (.+)$", header, re.M))
+              if (macros.get("NK_VERSION") != f'"{version}"' or
+                      [macros.get(f"NK_VERSION_{k}") for k in ("MAJOR", "MINOR", "PATCH")] != parts):
+                  raise SystemExit(f"Version header mismatch for {tag}")
           PYTHON
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
@@ -77,12 +109,24 @@ jobs:
           choco install -y pkgconfiglite
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
-      - name: Build and execute the release consumer
+      - name: Test release and optional rollback in clean build directories
         run: |
-          cd packaging
-          "$SDK_PYTHON" - <<'PYTHON'
-          import os
+          check() {
+            local source=$1 tag=$2 build=$3
+            (
+              cd "$source/packaging"
+              "$SDK_PYTHON" - "$GITHUB_WORKSPACE" "$tag" "$build" <<'PYTHON'
+          import sys
           from pathlib import Path
           from sdk import check_consumer
-          check_consumer(Path("../sdk").resolve(), Path("../consumer"), os.environ["TAG"][1:])
+          root, tag, build = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+          check_consumer(root / "sdk" / tag, root / build, tag[1:])
           PYTHON
+            )
+          }
+          if [[ -n "$PREVIOUS" ]]; then check previous "$PREVIOUS" original; fi
+          check . "$TAG" upgraded
+          if [[ -n "$PREVIOUS" ]]; then
+            mv "sdk/$TAG" retired
+            check previous "$PREVIOUS" restored
+          fi

@@ -22,6 +22,8 @@ Learning-oriented lessons. Start here if you are new to NodalKit.
 Task-oriented steps for developers who already know the basics.
 
 - [Consume the installed SDK](how-to/consume-the-installed-sdk.md)
+- [Upgrade or roll back the SDK](how-to/upgrade-the-sdk.md)
+- [Handle external data and diagnostic files](how-to/handle-external-data.md)
 - [Integrate NodalKit into a Meson build](how-to/integrate-with-meson.md)
 - [Localize an application](how-to/localize-an-application.md)
 - [Share actions between controls and shortcuts](how-to/share-actions-and-shortcuts.md)

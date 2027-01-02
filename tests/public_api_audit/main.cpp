@@ -5,6 +5,7 @@
 // cannot establish vtable compatibility or exercise an implementation.
 // Keep the volatile store even in optimized builds.
 
+#include <functional>
 #include <nk/accessibility/accessible.h>
 #include <nk/accessibility/atspi_bridge.h>
 #include <nk/accessibility/role.h>
@@ -151,8 +152,13 @@
 #include <nk/widgets/visual_effect_view.h>
 #include <nk/widgets/window_title.h>
 #include <nk/widgets/wizard.h>
+#include <type_traits>
 
 namespace {
+
+// The retained poster has no delivery acknowledgement. Only post() returns bool.
+static_assert(
+    std::is_same_v<nk::EventLoop::TaskPoster, std::function<void(std::function<void()>)>>);
 
 template <class T> void require_symbol(T address) {
     [[maybe_unused]] volatile T reference = address;

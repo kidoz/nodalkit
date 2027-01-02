@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.12.0] - Unreleased
+
+- Shared libraries use the 0.12 runtime name on Linux and macOS. See the
+  [SDK upgrade and rollback guide](docs/how-to/upgrade-the-sdk.md).
+- SDK checks compare Clang virtual table layouts against 0.11.0 and run
+  consumer-defined list models and layout managers through the library.
+- Regression tests cover keyboard traversal during text composition,
+  accessibility values for mixed scripts and repeated macOS window teardown.
+
 ## [0.11.0] - 2027-01-02
 
 The eleventh normal release of the NodalKit framework. 0.11.0 keeps the widget

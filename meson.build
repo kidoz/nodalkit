@@ -1,5 +1,5 @@
 project('NodalKit', 'cpp',
-        version : '0.11.0',
+        version : '0.12.0',
         meson_version : '>=1.11.0',
         default_options : ['warning_level=3', 'werror=true', 'cpp_std=c++20'])
 

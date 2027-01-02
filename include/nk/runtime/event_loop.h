@@ -26,6 +26,8 @@ struct CallbackHandle {
 
 /// The central event loop. Processes platform events, timers, idle
 /// callbacks, and posted tasks. One EventLoop per Application.
+/// Create, dispatch, schedule timers and destroy the loop on its owning thread.
+/// Use a TaskPoster for work that may outlive the loop.
 class EventLoop {
 public:
     using TaskPoster = std::function<void(std::function<void()>)>;
@@ -47,12 +49,14 @@ public:
     /// Thread-safe. The current iteration finishes first.
     void quit(int exit_code = 0);
 
-    /// Post a task to be executed on the next iteration of the loop.
+    /// Thread-safe while the loop is alive. True means the queue accepted
+    /// the task. Shutdown can still prevent delivery.
     /// Returns false when the loop is no longer accepting tasks.
     bool post(std::function<void()> task, std::string_view source_label = {});
 
     /// A thread-safe posting handle that becomes a no-op after loop destruction.
-    /// Unlike a captured EventLoop pointer, this handle may outlive the loop.
+    /// The handle returns void and drops work if the queue has closed.
+    /// Capture a weak receiver if the target may disappear before dispatch.
     [[nodiscard]] TaskPoster task_poster(std::string_view source_label = {}) const;
 
     /// Schedule a one-shot timer.
@@ -72,8 +76,9 @@ public:
     [[nodiscard]] CallbackHandle add_idle(std::function<void()> callback,
                                           std::string_view source_label = {});
 
-    /// Process pending events without blocking. Returns true if events
-    /// were processed.
+    /// Dispatch pending loop work on the owning thread without blocking.
+    /// Returns true if work ran. Native window-system events still require
+    /// Application::run() or dispatch by the embedding application.
     bool poll();
 
     /// Bound a native event wait by the next scheduled work, up to maximum.

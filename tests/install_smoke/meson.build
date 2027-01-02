@@ -9,3 +9,6 @@ install_smoke = executable('nk_sdk_consumer_smoke',
 )
 
 test('install_smoke', install_smoke)
+
+dispatch = executable('nk_sdk_dispatch', 'dispatch.cpp', dependencies : nodalkit_dep)
+test('virtual_dispatch', dispatch)

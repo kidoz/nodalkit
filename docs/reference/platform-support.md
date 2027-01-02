@@ -24,8 +24,8 @@ package config module in 0.x.
 
 | Platform | Installed library | Linkage | Consumer must provide at link time |
 | -------- | ----------------- | ------- | ---------------------------------- |
-| Linux Wayland | `libNodalKit.so` links to runtime `libNodalKit.so.0.11` | Shared | `wayland-client`, `xkbcommon`, `freetype2`, `fontconfig`, `harfbuzz`, `gio-2.0`. On most distributions these come in the matching `-dev` packages. |
-| macOS | `libNodalKit.dylib` links to runtime `libNodalKit.0.11.dylib` | Shared | Nothing extra. The dylib links the Cocoa, CoreGraphics, CoreText, Metal, QuartzCore, and UniformTypeIdentifiers frameworks, and downstream applications pick them up automatically. |
+| Linux Wayland | `libNodalKit.so` links to runtime `libNodalKit.so.0.12` | Shared | `wayland-client`, `xkbcommon`, `freetype2`, `fontconfig`, `harfbuzz`, `gio-2.0`. On most distributions these come in the matching `-dev` packages. |
+| macOS | `libNodalKit.dylib` links to runtime `libNodalKit.0.12.dylib` | Shared | Nothing extra. The dylib links the Cocoa, CoreGraphics, CoreText, Metal, QuartzCore, and UniformTypeIdentifiers frameworks, and downstream applications pick them up automatically. |
 | Windows | Static library; the exact filename is toolchain-dependent and the current clang-based build emits `libNodalKit.a` | Static | The generated `nodalkit.pc` includes `user32`, `gdi32`, `advapi32`, `dwmapi`, `ole32`, `shcore`, `imm32`, `uiautomationcore`, `dwrite`, `d3d11`, `d3d12`, `d3dcompiler`, and `dxgi`. Vulkan-enabled builds also export `-lvulkan-1` and require `vulkan-1.dll` at application startup. |
 
 ## Build requirements

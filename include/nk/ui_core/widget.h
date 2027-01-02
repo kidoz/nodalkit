@@ -99,6 +99,8 @@ struct WidgetTextInputState {
 ///
 /// Widgets are created via factory functions returning shared_ptr so that
 /// both the parent tree and the caller can hold a reference during setup.
+/// Keep widget access and destruction on the owning UI thread. A detached
+/// child can outlive its parent when another owner retains it.
 class Widget : public std::enable_shared_from_this<Widget> {
 public:
     virtual ~Widget();
@@ -108,10 +110,11 @@ public:
 
     // --- Tree ---
 
-    /// The parent widget, or nullptr for root / unparented.
+    /// Borrowed until detachment. Null for a root or a detached widget.
     [[nodiscard]] Widget* parent() const;
 
-    /// Ordered list of children.
+    /// Borrowed view of the ordered children. Reacquire after a tree mutation.
+    /// Copy a shared pointer before calling code that may remove a child.
     [[nodiscard]] std::span<const std::shared_ptr<Widget>> children() const;
 
     // --- Visibility / Sensitivity ---
@@ -164,6 +167,7 @@ public:
 
     /// Set a layout manager that controls how children are arranged.
     void set_layout_manager(std::unique_ptr<LayoutManager> lm);
+    /// Borrowed until replacement or widget destruction. May be null.
     [[nodiscard]] LayoutManager* layout_manager() const;
 
     /// Preferred sizing policy on the horizontal axis.

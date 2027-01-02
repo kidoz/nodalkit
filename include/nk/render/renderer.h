@@ -22,8 +22,8 @@ enum class RendererBackend {
     D3D11,
     Metal,
     OpenGL,
-    Vulkan,
-    D3D12, ///< Direct3D 12 execution through the Windows D3D11-on-12 runtime.
+    Vulkan, ///< Experimental on Linux and Windows. Requires a Vulkan-enabled build.
+    D3D12,  ///< Direct3D 12 execution through the Windows D3D11-on-12 runtime.
 };
 
 struct RendererBackendSupport {

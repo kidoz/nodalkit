@@ -437,24 +437,27 @@ TEST_CASE("macOS surface releases native objects after window teardown", "[macos
         for (auto& counter : counters) {
             counter = std::make_shared<std::size_t>(0);
         }
-        @autoreleasepool {
-            auto window =
-                std::make_unique<nk::Window>(nk::WindowConfig{.title = "Surface lifetime"});
-            window->set_child(nk::Label::create("Window lifetime"));
-            window->present();
-            settle(app);
-            auto* native = (__bridge NSWindow*)window->native_surface()->native_handle();
-            observe_destruction(native, counters[0]);
-            observe_destruction(native.contentView, counters[1]);
-            observe_destruction(native.delegate, counters[2]);
-            REQUIRE(native.contentView.trackingAreas.count > 0);
-            observe_destruction(native.contentView.trackingAreas[0], counters[3]);
-            window.reset();
-            settle(app);
-        }
-        settle(app);
-        for (const auto& counter : counters) {
-            CHECK(*counter == 1);
+        for (std::size_t cycle = 1; cycle <= 8; ++cycle) {
+            @autoreleasepool {
+                auto window =
+                    std::make_unique<nk::Window>(nk::WindowConfig{.title = "Surface lifetime"});
+                window->set_child(nk::Label::create("Window lifetime"));
+                window->present();
+                settle(app);
+                auto* native = (__bridge NSWindow*)window->native_surface()->native_handle();
+                observe_destruction(native, counters[0]);
+                observe_destruction(native.contentView, counters[1]);
+                observe_destruction(native.delegate, counters[2]);
+                REQUIRE(native.contentView.trackingAreas.count > 0);
+                observe_destruction(native.contentView.trackingAreas[0], counters[3]);
+                window.reset();
+                settle(app);
+            }
+            // Polling toolkit callbacks alone leaves native events queued.
+            settle_native(app);
+            for (const auto& counter : counters) {
+                REQUIRE(*counter == cycle);
+            }
         }
     }
 }
